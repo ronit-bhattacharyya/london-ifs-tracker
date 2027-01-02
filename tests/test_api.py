@@ -928,7 +928,8 @@ def test_standalone_ui_and_security_headers(client: TestClient) -> None:
     assert "/favicon.ico" in resp.text
     assert "h.quarantined_lpas" in resp.text
     assert "run.run_at_utc" in resp.text
-    assert "run.parsed_source" in resp.text
+    assert "changelogBoroughFilter" in resp.text
+    assert "run.parsed_source" not in resp.text
     assert "diff.new_pots_count" in resp.text
     assert resp.headers.get("x-content-type-options") == "nosniff"
     assert resp.headers.get("x-frame-options") == "DENY"
@@ -1584,6 +1585,7 @@ def test_changes_endpoint_matches_ui_keys(client: TestClient) -> None:
     resp = client.get("/api/changes")
     assert resp.status_code == 200
     assert resp.headers.get("cache-control") == "public, max-age=60"
+    assert "refresh_status" in resp.json()
     runs = resp.json()["runs"]
     assert isinstance(runs, list)
     if runs:
@@ -1593,6 +1595,81 @@ def test_changes_endpoint_matches_ui_keys(client: TestClient) -> None:
         assert "gates_passed" in top
         assert "diff" in top
         assert "new_pots_count" in top["diff"]
+
+
+def test_changes_endpoint_sorts_runs_newest_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    changelog_path = tmp_path / "daily_changelog.json"
+    changelog_path.write_text(json.dumps([
+        {"run_at_utc": "2027-01-01T06:00:00+00:00", "marker": "older"},
+        {"run_at_utc": "invalid", "marker": "unknown-time"},
+        {"run_at_utc": "2027-01-02T06:00:00+00:00", "marker": "newer"},
+    ]), encoding="utf-8")
+    monkeypatch.setattr(api_main, "CHANGELOG_PATH", changelog_path)
+    monkeypatch.setattr(api_main, "REFRESH_STATUS_PATH", tmp_path / "missing-status.json")
+    monkeypatch.delenv("LCC_REFRESH_STATUS", raising=False)
+
+    assert [run["marker"] for run in api_main.daily_changes()["runs"]] == [
+        "newer", "older", "unknown-time"
+    ]
+
+
+def test_changes_endpoint_prefers_deployed_refresh_status_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changelog_path = tmp_path / "daily_changelog.json"
+    changelog_path.write_text("[]", encoding="utf-8")
+    status_path = tmp_path / "last_refresh_status.json"
+    status_path.write_text(json.dumps({"status": "completed"}), encoding="utf-8")
+    monkeypatch.setattr(api_main, "CHANGELOG_PATH", changelog_path)
+    monkeypatch.setattr(api_main, "REFRESH_STATUS_PATH", status_path)
+    monkeypatch.setenv("LCC_REFRESH_STATUS", "failed")
+    monkeypatch.setenv("LCC_REFRESH_STATUS_SOURCE", "scheduled_workflow")
+    monkeypatch.setenv("LCC_REFRESH_STARTED_AT_UTC", "2027-01-02T06:00:00+00:00")
+    monkeypatch.setenv("LCC_REFRESH_FINISHED_AT_UTC", "2027-01-02T06:04:00+00:00")
+    monkeypatch.setenv("LCC_REFRESH_FAILURE_TYPE", "ScheduledWorkflowFailure")
+
+    assert api_main.daily_changes()["refresh_status"] == {
+        "status": "failed",
+        "source": "scheduled_workflow",
+        "started_at_utc": "2027-01-02T06:00:00+00:00",
+        "finished_at_utc": "2027-01-02T06:04:00+00:00",
+        "failure_type": "ScheduledWorkflowFailure",
+    }
+
+
+def test_changes_endpoint_marks_malformed_refresh_status_as_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changelog_path = tmp_path / "daily_changelog.json"
+    changelog_path.write_text("[]", encoding="utf-8")
+    status_path = tmp_path / "last_refresh_status.json"
+    status_path.write_text("{malformed", encoding="utf-8")
+    monkeypatch.setattr(api_main, "CHANGELOG_PATH", changelog_path)
+    monkeypatch.setattr(api_main, "REFRESH_STATUS_PATH", status_path)
+    monkeypatch.delenv("LCC_REFRESH_STATUS", raising=False)
+
+    assert api_main.daily_changes()["refresh_status"] == {
+        "status": "unknown", "reason": "unreadable"
+    }
+
+
+def test_changes_endpoint_returns_persisted_refresh_failure_without_a_changelog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_main, "CHANGELOG_PATH", tmp_path / "daily_changelog.json")
+    status_path = tmp_path / "last_refresh_status.json"
+    monkeypatch.setattr(api_main, "REFRESH_STATUS_PATH", status_path)
+    status_path.write_text(
+        json.dumps({"status": "failed", "started_at_utc": "2027-01-02T06:00:00+00:00", "failure_type": "RuntimeError"}),
+        encoding="utf-8",
+    )
+
+    assert api_main.daily_changes() == {
+        "runs": [],
+        "refresh_status": {
+            "status": "failed", "started_at_utc": "2027-01-02T06:00:00+00:00", "failure_type": "RuntimeError"
+        },
+    }
 
 
 def test_request_engines_are_closed_on_success_and_error(client, monkeypatch):

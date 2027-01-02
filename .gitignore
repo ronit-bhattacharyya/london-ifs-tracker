@@ -22,6 +22,7 @@ raw/*/*.html
 data/*.staging.db
 data/staging_eval_report.json
 data/coverage_snapshot.json
+data/last_refresh_status.json
 *.log
 
 # Environment & OS
