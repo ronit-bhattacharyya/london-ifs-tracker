@@ -54,10 +54,8 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str) 
     return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
 
 
-def _grid_to_cells(
-    rows: list[list[str]], page_number: int | str, table_id: str,
-    bboxes: list[list[tuple[float, ...] | None]] | None = None,
-    unit_context: str = "", global_unit_context: str = "",
+def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
+    bboxes: list[list[tuple[float, ...] | None]] | None = None, unit_context: str = "", global_unit_context: str = "",
 ) -> list[TableCell]:
     if not rows or any(len(r) != len(rows[0]) for r in rows[1:]) or any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows[2:]):
         return []
@@ -148,9 +146,8 @@ def _norm_text(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
-def verify_cell_citation(
-    amount_gbp: float, row_label: str, cells: list[TableCell],
-    *, col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
+def verify_cell_citation(amount_gbp: float, row_label: str, cells: list[TableCell], *,
+    col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
 ) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
