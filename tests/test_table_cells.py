@@ -194,6 +194,7 @@ def test_table_units_and_layouts_fail_closed() -> None:
         ([["Row", "Amount (£)"], ["2024/25", ""], ["Cycleway", "£250"]], "2024/25 / Cycleway", 250),
         ([["Row", "Amount (£)"], ["Mayoral CIL", ""], ["Cycleway", "£250"]], "Mayoral CIL / Cycleway", 250),
         ([["Row", "Amount (£)"], ["Amount from Mayoral CIL", ""], ["Receipts", "£250"]], "Amount from Mayoral CIL / Receipts", 250),
+        ([["Row", "Amount (GBP)"], ["Amounts in GBP – Mayoral CIL", ""], ["Receipts", "GBP 250"]], "Amounts in GBP – Mayoral CIL / Receipts", 250),
         ([["Row", "Amount (£)"], ["Old", "-"], ["New", "£250"]], "New", 250),
         ([["Row", "Amount"], ["Amounts £000s", ""], ["Cycleway", "250.000"]], "Cycleway", 250000),
     )
@@ -252,6 +253,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "Amount (GBP bn)"], ["Cycleway", "2.5"]], "all", "billions"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "S106"], ["Cycleway", "250"]], "all", "mixed_units",
+        global_unit_context="Amounts in GBP thousands except S106 in GBP",
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "CIL approvals"], ["Cycleway", "3"]], "all", "approvals",
+        global_unit_context="CIL receipts (£) and CIL approvals",
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "Notes"], ["Cycleway", "250"]], "all", "n", global_unit_context="CIL funding (£)"

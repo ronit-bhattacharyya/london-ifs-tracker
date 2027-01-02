@@ -11,9 +11,11 @@ _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
 _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
+_MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
+_UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.?\s*(?:of\b)?", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|approvals?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -56,7 +58,8 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, 
     context = global_ctx + " " + unit_context
     page_scale_conflict = _CURRENCY_RE.search(conflict_context) and _THOUSANDS_RE.search(conflict_context) and _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(hdr + " " + context)
     header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
-    conflicting_units = page_scale_conflict or header_scale_conflict
+    mixed_unit_context = _MIXED_UNIT_RE.search(context + " " + conflict_context) and (_CURRENCY_RE.search(context + " " + conflict_context) or _THOUSANDS_RE.search(context + " " + conflict_context))
+    conflicting_units = page_scale_conflict or header_scale_conflict or mixed_unit_context
     if (_NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
             or _BILLIONS_RE.search(hdr + " " + context + " " + conflict_context) or conflicting_units):
         return None
@@ -73,7 +76,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
     section_label = ""
     if len(rows) > 1 and rows[1] and rows[1][0].strip() and _norm_text(rows[1][0]) != _norm_text(headers[0]) and not any(c.strip() for c in rows[1][1:]):
         first_section_row = rows.pop(1)[0]
-        if _UNIT_ROW_RE.search(first_section_row):
+        if _UNIT_ROW_RE.search(first_section_row) and not _UNIT_QUALIFIER_RE.search(first_section_row):
             global_unit_context += " " + first_section_row
         else:
             section_label = " ".join(first_section_row.split())
