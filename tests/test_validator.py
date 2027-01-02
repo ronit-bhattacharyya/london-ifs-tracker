@@ -464,6 +464,22 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
 
     ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
+    mayoral_html_content = (
+        "<html><body>"
+        + table.replace("<table id='table1'>", "<table id='table1'><caption>Mayoral CIL receipts (£)</caption>")
+        + "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table></body></html>"
+    )
+    html_file.write_text(mayoral_html_content, encoding="utf-8")
+    mayoral_headline = copy.deepcopy(rec)
+    mayoral_sha = hashlib.sha256(html_file.read_bytes()).hexdigest()
+    mayoral_headline["source_documents"][0]["sha256"] = mayoral_sha
+    mayoral_manifest = {"E09000099": dict(mayoral_headline["source_documents"][0])}
+    ok_mayoral, mayoral_errors, _ = validate_record(
+        mayoral_headline, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=mayoral_manifest
+    )
+    assert ok_mayoral is False
+    assert any("cil.para_1a_demand_notices_issued" in error and "expected_funding_stream='Borough_CIL'" in error for error in mayoral_errors), mayoral_errors
+    html_file.write_text(html_content, encoding="utf-8")
     wrong_status_column = copy.deepcopy(rec)
     wrong_status_pot = wrong_status_column["transport_and_active_travel_pots"][0]
     wrong_status_pot["status"] = "unallocated"
@@ -474,6 +490,12 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     )
     assert ok_status is False
     assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors)
+    ok_status_non_strict, status_errors_non_strict, status_warnings_non_strict = validate_record(
+        wrong_status_column, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_status_non_strict is False
+    assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors_non_strict)
+    assert not any("column header 'Spent (£)' conflicts" in warning for warning in status_warnings_non_strict)
     missing = copy.deepcopy(rec)
     missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
     assert any("non-derived amount requires" in error for error in validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])

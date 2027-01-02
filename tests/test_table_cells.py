@@ -263,6 +263,28 @@ def test_table_units_and_layouts_fail_closed() -> None:
         100, "Cycleway", paired_headers, col_header="Mayoral CIL (£)", table_id="paired_headers",
         expected_funding_stream="Borough_CIL",
     )[0]
+    tfl_context = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Cycleway", "250"]], "all", "tfl_context",
+        table_context="TfL CIL receipts",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", tfl_context, col_header="Amount (£)", table_id="tfl_context",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    tfl_column = table_cells._grid_to_cells(
+        [["Project", "TfL CIL (£)"], ["Cycleway", "250"]], "all", "tfl_column"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", tfl_column, col_header="TfL CIL (£)", table_id="tfl_column",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    tfl_project = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["TfL transport works", "250"]], "all", "tfl_project"
+    )
+    assert table_cells.verify_cell_citation(
+        250, "TfL transport works", tfl_project, col_header="Amount (£)", table_id="tfl_project",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     period_caption = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "period_caption",
         table_context="2024/25 cumulative receipts (£)",
@@ -273,6 +295,30 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[0]
     assert table_cells.verify_cell_citation(
         250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption", reporting_basis="cumulative"
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption",
+        reporting_basis="cumulative", expected_reporting_year="2025/26",
+    )[0]
+    current_period = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "current_period",
+        table_context="2025/26 cumulative receipts (£)",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Receipts", current_period, col_header="Amount (£)", table_id="current_period",
+        reporting_basis="cumulative", expected_reporting_year="2025/26",
+    )[0]
+    year_ended = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "year_ended",
+        table_context="Year ended 31 March 2026",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Receipts", year_ended, col_header="Amount (£)", table_id="year_ended",
+        reporting_basis="in_year", expected_reporting_year="2025/26",
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        250, "Receipts", year_ended, col_header="Amount (£)", table_id="year_ended",
+        reporting_basis="cumulative", expected_reporting_year="2025/26",
     )[0]
     for qualifier in ("MCIL2", "Crossrail"):
         protected_caption = table_cells.extract_html_table_cells(
@@ -399,6 +445,15 @@ def test_table_units_and_layouts_fail_closed() -> None:
         status="unallocated", source_table_type="remaining_balance",
     )
     assert not ok_receipt and "conflicts with reported" in receipt_msg
+    generic_spent_context = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Cycleway", "250"]], "all", "generic_spent_context",
+        table_context="Spent in year",
+    )
+    ok_context, _, context_msg = table_cells.verify_cell_citation(
+        250, "Cycleway", generic_spent_context, col_header="Amount (£)", table_id="generic_spent_context",
+        status="unallocated", source_table_type="remaining_balance",
+    )
+    assert not ok_context and "conflicts with reported" in context_msg
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",

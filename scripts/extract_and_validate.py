@@ -694,6 +694,12 @@ def validate_record(
         else:
             warnings.append(msg)
 
+    def emit_raw_audit(msg: str) -> None:
+        if audit_strict or raw_dir is not None:
+            errors.append(msg)
+        else:
+            warnings.append(msg)
+
     def block_or_quarantine(msg: str) -> None:
         if (data.get("reconciliation_checks") or {}).get("needs_human_review"):
             warnings.append(msg)
@@ -1275,16 +1281,25 @@ def validate_record(
             pnum = cit.get("page_number")
             lbl = str(cit.get("verbatim_row_label") or "")
 
+            expected_stream = obj.get("funding_stream")
+            if not expected_stream:
+                if path == "cil.mayoral_cil_excluded_gbp":
+                    expected_stream = "Mayoral_CIL"
+                elif path.startswith("cil."):
+                    expected_stream = "Borough_CIL"
+                elif path.startswith("s106."):
+                    expected_stream = "S106"
+
             if not src_url or pnum in (None, "") or not lbl:
-                emit_audit(f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label")
+                emit_raw_audit(f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label")
                 return
             doc_entry = pages_by_url.get(_source_url_key(src_url))
             if doc_entry is None:
-                emit_audit(f"[H1.2] {path}: citation source_url does not match a verified source document")
+                emit_raw_audit(f"[H1.2] {path}: citation source_url does not match a verified source document")
                 return
             ft, page_map = doc_entry
             if not page_map:
-                emit_audit(f"[H1.2] {path}: no extracted text available for cited source document")
+                emit_raw_audit(f"[H1.2] {path}: no extracted text available for cited source document")
                 return
 
             if "all" in page_map:
@@ -1293,7 +1308,7 @@ def validate_record(
                     k not in {"all", "html", "__had_anchors__"} for k in page_map
                 )
                 if anchor in {"all", "html", "__had_anchors__"}:
-                    emit_audit(f"[H1.2] {path}: synthetic page_number '{anchor}' is not a valid citation anchor")
+                    emit_raw_audit(f"[H1.2] {path}: synthetic page_number '{anchor}' is not a valid citation anchor")
                     return
                 if anchor in page_map:
                     page_text = str(page_map[anchor])
@@ -1301,7 +1316,7 @@ def validate_record(
                     if not had_anchors and anchor == "1":
                         page_text = str(page_map["all"])
                     else:
-                        emit_audit(f"[H1.2] {path}: cited HTML anchor '{anchor}' not found in source document")
+                        emit_raw_audit(f"[H1.2] {path}: cited HTML anchor '{anchor}' not found in source document")
                         if anchor != bundle_labels_by_url.get(_source_url_key(src_url)):
                             return
                         page_text = str(page_map["all"])
@@ -1310,12 +1325,12 @@ def validate_record(
             else:
                 p_ints = _parse_cited_page_numbers(pnum)
                 if not p_ints:
-                    emit_audit(f"[H1.2] {path}: unparseable page_number '{pnum}' for {ft} source")
+                    emit_raw_audit(f"[H1.2] {path}: unparseable page_number '{pnum}' for {ft} source")
                     return
                 missing_pages = [p for p in p_ints if p not in page_map]
                 if missing_pages:
                     max_p = max(k for k in page_map if isinstance(k, int)) if page_map else 0
-                    emit_audit(f"[H1.2] {path}: cited page {pnum} out of bounds (document has {max_p} pages)")
+                    emit_raw_audit(f"[H1.2] {path}: cited page {pnum} out of bounds (document has {max_p} pages)")
                     return
                 page_text = " ".join(str(page_map[p]) for p in p_ints)
                 if ft == "pdf":
@@ -1324,45 +1339,45 @@ def validate_record(
                             continue
                         audit = _resolve_pdf_page_ocr(src_url, p)
                         if audit is None:
-                            emit_audit(f"[H1.2] {path}: cited page {p} is image-only/near-empty (ocr_required)")
+                            emit_raw_audit(f"[H1.2] {path}: cited page {p} is image-only/near-empty (ocr_required)")
                         elif audit.ocr_applied and audit.ocr_confidence is not None:
                             if audit.ocr_confidence < _ocr.MIN_OCR_CONFIDENCE:
-                                emit_audit(f"[H1.2] {path}: cited page {p} OCR low confidence ({audit.ocr_confidence:.2f}; ocr_required) - human review required")
+                                emit_raw_audit(f"[H1.2] {path}: cited page {p} OCR low confidence ({audit.ocr_confidence:.2f}; ocr_required) - human review required")
                             else:
                                 hint = " ".join(audit.extracted_text.split())[:80]
-                                emit_audit(f"[H1.2] {path}: cited page {p} is ocr_required; OCR candidate (conf={audit.ocr_confidence:.2f}, hint={hint!r}) requires human review")
+                                emit_raw_audit(f"[H1.2] {path}: cited page {p} is ocr_required; OCR candidate (conf={audit.ocr_confidence:.2f}, hint={hint!r}) requires human review")
                         elif audit.ocr_required:
-                            emit_audit(f"[H1.2] {path}: cited page {p} is image-only/near-empty (ocr_required)")
+                            emit_raw_audit(f"[H1.2] {path}: cited page {p} is image-only/near-empty (ocr_required)")
 
             if is_derived:
                 formula = _derived_formula(str(obj.get("derivation_note") or ""))
                 if formula is None:
-                    emit_audit(f"[H1.2] {path}: derived amount requires an explicit, valid arithmetic formula in derivation_note")
+                    emit_raw_audit(f"[H1.2] {path}: derived amount requires an explicit, valid arithmetic formula in derivation_note")
                     return
                 operands, stated_result = formula
                 if abs(stated_result - float(amt)) > 1.0:
-                    emit_audit(f"[H1.2] {path}: derivation_note result (£{stated_result:,.2f}) does not match amount_gbp (£{float(amt):,.2f})")
+                    emit_raw_audit(f"[H1.2] {path}: derivation_note result (£{stated_result:,.2f}) does not match amount_gbp (£{float(amt):,.2f})")
                 for operand in operands:
                     if not _amount_appears_on_page(operand, page_text):
-                        emit_audit(f"[H1.2] {path}: derivation component (£{operand:,.2f}) not found on cited page {pnum}")
+                        emit_raw_audit(f"[H1.2] {path}: derivation component (£{operand:,.2f}) not found on cited page {pnum}")
             elif not _amount_appears_on_page(float(amt), page_text) and not (
                 path == "cil.para_1l_i_retained_in_year_strategic"
                 and _positive_strategic_remainder_in_prose(float(amt), lbl, page_text)
             ):
-                emit_audit(
+                emit_raw_audit(
                     f"[H1.2] {path}: non-derived amount_gbp (£{float(amt):,.2f}) not found verbatim on cited page {pnum}"
                 )
 
             if lbl:
                 overlap = _label_token_overlap(lbl, page_text)
                 if overlap < 0.8:
-                    emit_audit(
+                    emit_raw_audit(
                         f"[H1.2] {path}: verbatim_row_label ('{lbl}') has low token overlap ({overlap:.0%}) on cited page {pnum}"
                     )
 
             col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
             if not is_derived and not all((col_hdr, table_id, raw_cell_text)):
-                emit_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
+                emit_raw_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
             elif not is_derived and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
                 ckey = (doc_path, str(pnum), _source_url_key(src_url))
                 bundle_label = bundle_labels_by_url.get(_source_url_key(src_url), "")
@@ -1379,10 +1394,10 @@ def validate_record(
                     amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text,
                     page_numbers=cited_page_numbers, status=obj.get("status"),
                     source_table_type=obj.get("source_table_type"), reporting_basis=obj.get("reporting_basis"),
-                    expected_funding_stream=obj.get("funding_stream"),
+                    expected_funding_stream=expected_stream, expected_reporting_year=data.get("reporting_year"),
                 )
                 if not ok_cell:
-                    emit_audit(f"[H1.2] {path}: {cell_msg}")
+                    emit_raw_audit(f"[H1.2] {path}: {cell_msg}")
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():

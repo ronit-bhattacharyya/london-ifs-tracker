@@ -13,7 +13,6 @@ _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:0{3}\s*,\s*0{3}|1\s*,\s*000\s*,\s*00
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
-_TABLE_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?|cil|scil|ncil|s106)\b", re.I)
 _TABLE_HEADER_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?)\b", re.I)
 _TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b|\b(?:cumulative|in[\s-]year|year[\s-]to[\s-]date|prior[\s-]year|previous[\s-]year|year\s+ended)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
@@ -26,8 +25,8 @@ _POT_BALANCE_HDR_RE = re.compile(r"\b(?:remaining|unspent|balance|available)\b",
 _POT_RECEIPT_HDR_RE = re.compile(r"\b(?:receipts?|received|income)\b", re.I)
 _POT_SECURED_HDR_RE = re.compile(r"\bsecured\b", re.I)
 _POT_ALLOCATED_NOT_SPENT_RE = re.compile(r"\ballocated\s+not\s+spent\b", re.I)
-_PERIOD_CURRENT_RE = re.compile(r"\b(?:in[\s-]year|during\s+\d{4}/\d{2}|this\s+year)\b", re.I)
-_PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date|year\s+ended)\b", re.I)
+_PERIOD_CURRENT_RE = re.compile(r"\b(?:in[\s-]year|during\s+\d{4}/\d{2}|this\s+year|year\s+ended)\b", re.I)
+_PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -298,18 +297,19 @@ def _norm_text(value: str) -> str:
 
 def _column_semantic_conflict(
     col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None,
-    table_context: str = "", expected_funding_stream: str | None = None,
+    table_context: str = "", row_label: str = "", expected_funding_stream: str | None = None,
+    expected_reporting_year: str | None = None,
 ) -> str:
-    header = col_header.casefold()
-    spent = bool(_POT_SPEND_HDR_RE.search(header))
-    balance = bool(_POT_BALANCE_HDR_RE.search(header))
-    receipt = bool(_POT_RECEIPT_HDR_RE.search(header))
-    secured = bool(_POT_SECURED_HDR_RE.search(header))
-    allocated_not_spent = bool(_POT_ALLOCATED_NOT_SPENT_RE.search(header))
+    semantic_context = f"{col_header} {table_context} {row_label}"
+    spent = bool(_POT_SPEND_HDR_RE.search(semantic_context))
+    balance = bool(_POT_BALANCE_HDR_RE.search(semantic_context))
+    receipt = bool(_POT_RECEIPT_HDR_RE.search(semantic_context))
+    secured = bool(_POT_SECURED_HDR_RE.search(semantic_context))
+    allocated_not_spent = bool(_POT_ALLOCATED_NOT_SPENT_RE.search(semantic_context))
     status_key = (status or "").casefold()
     source_key = (source_table_type or "").casefold()
     basis_key = (reporting_basis or "").casefold()
-    context = f"{col_header} {table_context}"
+    period_context = f"{col_header} {table_context}"
 
     conflict = (
         status_key in {"unallocated", "allocated_unspent"}
@@ -322,26 +322,48 @@ def _column_semantic_conflict(
     conflict = conflict or (source_key == "in_year_spend" and (balance or receipt or secured))
     conflict = conflict or (source_key == "in_year_receipts" and (spent or balance or secured))
     conflict = conflict or (source_key == "secured_agreement" and (spent or balance))
-    conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(context)))
-    conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(context)))
+    conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(period_context)))
+    conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(period_context)))
     stream_key = (expected_funding_stream or "").casefold().replace("_", " ")
     header_has_source = bool(re.search(
         r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line|s\s*106|borough(?:\s+cil)?|"
-        r"neighbourhood\s+cil|ncil|s\s*278)\b", col_header, re.I,
+        r"neighbourhood\s+cil|ncil|s\s*278|tfl(?:\s+(?:cil|levy))?)\b", col_header, re.I,
     ))
     qualifier_context = col_header if header_has_source else table_context
-    has_mayoral = bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", qualifier_context, re.I))
-    has_s106 = bool(re.search(r"\bs\s*106\b", qualifier_context, re.I))
-    has_borough_cil = bool(re.search(r"\bborough(?:\s+cil)?\b", qualifier_context, re.I))
+    row_qualifier_context = f"{qualifier_context} {row_label}"
+    has_mayoral = bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", row_qualifier_context, re.I))
+    has_s106 = bool(re.search(r"\bs\s*106\b", row_qualifier_context, re.I))
+    has_borough_cil = bool(re.search(r"\bborough\s+cil\b", row_qualifier_context, re.I))
     has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", qualifier_context, re.I))
     has_s278 = bool(re.search(r"\bs\s*278\b", qualifier_context, re.I))
+    has_tfl = bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", qualifier_context, re.I))
     stream_conflict = (
         (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278))
-        or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278))
-        or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278))
+        or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278 or has_tfl))
+        or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278 or has_tfl))
         or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106))
+        or (stream_key == "mayoral cil" and (not has_mayoral or has_borough_cil or has_ncil or has_s106 or has_s278))
     )
     conflict = conflict or stream_conflict
+    if expected_reporting_year:
+        expected_year = re.fullmatch(r"\s*((?:19|20)\d{2})(?:\s*[/\-–—]\s*((?:19|20)?\d{2}))?\s*", expected_reporting_year)
+        if expected_year:
+            expected_start = int(expected_year.group(1))
+            expected_end_text = expected_year.group(2)
+            expected_end = int(expected_end_text if len(expected_end_text or "") == 4 else f"{expected_start // 100}{expected_end_text}") if expected_end_text else expected_start
+            year_conflict = False
+            for match in re.finditer(r"\b((?:19|20)\d{2})(?:\s*[/\-–—]\s*((?:19|20)?\d{2}))?\b", period_context):
+                start_text, end_text = match.groups()
+                start_year = int(start_text)
+                if end_text:
+                    end_year = int(end_text if len(end_text) == 4 else f"{start_year // 100}{end_text}")
+                    year_conflict = year_conflict or (start_year != expected_start or end_year != expected_end)
+                else:
+                    year_conflict = year_conflict or start_year not in {expected_start, expected_end}
+            ended_year = re.search(r"\byear\s+ended\b[^\d]{0,24}((?:19|20)\d{2})\b", period_context, re.I)
+            if ended_year and int(ended_year.group(1)) != expected_end:
+                year_conflict = True
+            conflict = conflict or year_conflict
     if not conflict:
         return ""
     details = ", ".join(
@@ -350,6 +372,7 @@ def _column_semantic_conflict(
             f"source_table_type={source_table_type!r}" if source_table_type else "",
             f"reporting_basis={reporting_basis!r}" if reporting_basis else "",
             f"expected_funding_stream={expected_funding_stream!r}" if expected_funding_stream else "",
+            f"expected_reporting_year={expected_reporting_year!r}" if expected_reporting_year else "",
         ) if value
     )
     return f"column header {col_header!r} conflicts with reported {details}"
@@ -359,12 +382,11 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
     col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
     page_numbers: set[int | str] | None = None, status: str | None = None,
     source_table_type: str | None = None, reporting_basis: str | None = None,
-    expected_funding_stream: str | None = None) -> tuple[bool, TableCell | None, str]:
+    expected_funding_stream: str | None = None, expected_reporting_year: str | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
     if conflict := _column_semantic_conflict(
         col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis,
-        expected_funding_stream=expected_funding_stream,
     ):
         return False, None, conflict
     cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label) and (page_numbers is None or c.page_number in page_numbers)]
@@ -373,7 +395,8 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
     cell = cands[0]
     if conflict := _column_semantic_conflict(
         col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis,
-        table_context=cell.table_context, expected_funding_stream=expected_funding_stream,
+        table_context=cell.table_context, row_label=cell.row_label,
+        expected_funding_stream=expected_funding_stream, expected_reporting_year=expected_reporting_year,
     ):
         return False, cell, conflict
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):
