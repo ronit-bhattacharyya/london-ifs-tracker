@@ -141,6 +141,24 @@
             "string",
             "null"
           ]
+        },
+        "table_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "col_header": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raw_cell_text": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     }

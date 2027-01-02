@@ -81,6 +81,13 @@ except ImportError:
     _sl = importlib.import_module("extraction.semantic_linter")
 lint_record_anomalies = _sl.lint_record_anomalies
 
+try:
+    _tc = importlib.import_module("scripts.extraction.table_cells")
+except ImportError:
+    _tc = importlib.import_module("extraction.table_cells")
+load_cells_for_document = _tc.load_cells_for_document
+verify_cell_citation = _tc.verify_cell_citation
+
 MCIL_FORBIDDEN_KEYWORDS = (
     "mayoral cil",
     "mcil",
@@ -1095,8 +1102,10 @@ def validate_record(
         manifest_root_urls = {_source_url_key(bundle_root_url, include_query=False, protect_trailing_slash=True)} if bundle_root_url else set()
         subpage_urls = manifest_entry_for_lpa.get("subpage_urls") if isinstance(manifest_entry_for_lpa, dict) else None
         manifest_subpage_urls = {_source_url_key(url, include_query=False, protect_trailing_slash=True) for url in subpage_urls if isinstance(url, str)} if isinstance(subpage_urls, list) else set()
+        raw_paths_by_url: dict[str, Path] = {}
+        cells_cache: dict[tuple[Path, str], list[Any]] = {}
 
-        def _register_source_url(source_url: str, source_entry: tuple[str, dict[int | str, str]], *, bundled_page: bool = False, manifest_source: bool = False) -> None:
+        def _register_source_url(source_url: str, source_entry: tuple[str, dict[int | str, str]], *, bundled_page: bool = False, manifest_source: bool = False, raw_path: Path | None = None) -> None:
             if not source_url:
                 return
             source_key = _source_url_key(source_url)
@@ -1114,6 +1123,8 @@ def validate_record(
                 emit_audit(f"[H1.2] source URL collision with an already verified source: {source_url}")
                 return
             pages_by_url[source_key] = source_entry
+            if raw_path is not None:
+                raw_paths_by_url[source_key] = raw_path
 
         if not docs:
             emit_audit("[H1.2] --raw-dir was supplied but source_documents is empty")
@@ -1211,9 +1222,10 @@ def validate_record(
                         bundle_root_key = _source_url_key(doc_url)
                         if bundle_root_key in pages_by_url:
                             pages_by_url.pop(bundle_root_key, None)
+                            raw_paths_by_url.pop(bundle_root_key, None)
                             raise ValueError("HTML bundle root URL collides with another source")
                     else:
-                        _register_source_url(doc_url, entry, manifest_source=manifest_matches_document)
+                        _register_source_url(doc_url, entry, manifest_source=manifest_matches_document, raw_path=resolved)
                     if any(_source_url_key(page_url) in pages_by_url for page_url in bundled_pages):
                         raise ValueError("HTML bundle page collides with another source URL")
                     bundle_labels = {m.group(2): m.group(1) for m in re.finditer(r"<!--\s*PAGE:\s*([^\s()]+)\s*\((https?://[^)]+)\)\s*-->", extracted_pages.get("html", ""), re.IGNORECASE)}
@@ -1228,7 +1240,7 @@ def validate_record(
                 except ValueError as exc:
                     emit_audit(f"[H1.2] source_documents[{doc_idx}]: {exc}")
             else:
-                _register_source_url(doc_url, entry, manifest_source=manifest_matches_document)
+                _register_source_url(doc_url, entry, manifest_source=manifest_matches_document, raw_path=resolved)
                 doc_key = _source_url_key(doc_url)
                 if doc_url and file_type.lower() == "pdf" and doc_key not in pdf_paths_by_url:
                     pdf_paths_by_url[doc_key] = resolved
@@ -1349,6 +1361,25 @@ def validate_record(
                     emit_audit(
                         f"[H1.2] {path}: verbatim_row_label ('{lbl}') has low token overlap ({overlap:.0%}) on cited page {pnum}"
                     )
+
+            col_hdr = cit.get("col_header")
+            table_id = cit.get("table_id")
+            if not is_derived:
+                raw_cell_text = cit.get("raw_cell_text")
+                if not all((col_hdr, table_id, raw_cell_text)):
+                    emit_audit(f"[H1.2] {path}: raw cell verification requires table_id, col_header, and raw_cell_text")
+                    return
+                doc_path = raw_paths_by_url.get(_source_url_key(src_url))
+                if doc_path is None:
+                    emit_audit(f"[H1.2] {path}: no local raw source is registered for cell verification")
+                    return
+                p_ints_opt = None if "all" in page_map else _parse_cited_page_numbers(pnum)
+                ckey = (doc_path, str(pnum))
+                if ckey not in cells_cache:
+                    cells_cache[ckey] = load_cells_for_document(doc_path, ft, pages=p_ints_opt)
+                ok_cell, _, cell_msg = verify_cell_citation(float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text)
+                if not ok_cell:
+                    emit_audit(f"[H1.2] {path}: {cell_msg}")
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():
