@@ -17,16 +17,36 @@ _TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
-_NONMONEY_ROW_RE = re.compile(r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|hectares?|population|percentage|percent|rate|ratio|proportion|employees?|jobs?|fte)\b|\bno\b\.?\s*(?:of\b)?", re.I)
+_NONMONEY_ROW_RE = re.compile(
+    r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|"
+    r"hectares?|population|percentage|percent|rate|ratio|proportion|employees?|jobs?|fte)\b|"
+    r"\b(?:projects?|schemes?|units?)\s+(?:completed|delivered|approved|counted|funded|allocated)\b|"
+    r"\b\d+\s+(?:projects?|schemes?|units?)\b|^\s*(?:projects?|schemes?|units?)\s*$|"
+    r"\bno\b\.?\s*(?:of\b)?", re.I,
+)
 _PERCENT_ROW_RE = re.compile(r"\(\s*%\s*\)")
 _POT_SPEND_HDR_RE = re.compile(r"\b(?:spent|spend|expenditure|payments?|paid)\b", re.I)
 _POT_BALANCE_HDR_RE = re.compile(r"\b(?:remaining|unspent|balance|available)\b", re.I)
 _POT_RECEIPT_HDR_RE = re.compile(r"\b(?:receipts?|received|income)\b", re.I)
 _POT_SECURED_HDR_RE = re.compile(r"\bsecured\b", re.I)
+_EXPECTED_MEASURE_RE = {
+    "demand_notices": re.compile(r"\b(?:demand|notices?|issued|levied)\b", re.I),
+    "receipts": re.compile(r"\b(?:receipts?|received|income)\b", re.I),
+    "prior_unallocated": re.compile(
+        r"\b(?:prior|previous)\b.{0,32}\b(?:unallocated|not\s+allocated)\b|"
+        r"\b(?:unallocated|not\s+allocated)\b.{0,32}\b(?:prior|previous)\b", re.I,
+    ),
+    "expenditure": re.compile(r"\b(?:spent|spend|expenditure|payments?|paid)\b", re.I),
+    "administration": re.compile(r"\b(?:admin(?:istration)?|administrative|administering)\b", re.I),
+    "allocated_unspent": re.compile(r"\b(?:allocated?|allocation|unspent|not\s+spent)\b", re.I),
+    "secured": re.compile(r"\b(?:secured|agreements?)\b", re.I),
+    "retained": re.compile(r"\b(?:retained|retention)\b", re.I),
+    "unspent_balance": re.compile(r"\b(?:unspent|balance|remaining|available)\b", re.I),
+}
 _POT_ALLOCATED_HDR_RE = re.compile(r"\b(?:allocated|allocation|committed|commitment)\b", re.I)
 _POT_ALLOCATED_NOT_SPENT_RE = re.compile(r"\ballocated\s+not\s+spent\b", re.I)
 _PERIOD_CURRENT_RE = re.compile(r"\b(?:in[\s-]year|during\s+\d{4}/\d{2}|this\s+year|year\s+ended)\b", re.I)
-_PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date)\b", re.I)
+_PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date|since\s+(?:inception|commencement|start))\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -123,7 +143,7 @@ def _pdf_table_context(page: Any, bbox: tuple[float, ...], other_bboxes: list[tu
     if len(bbox) != 4:
         return ""
     x0, table_top, x1, _ = bbox
-    context_top = table_top - 72.0
+    context_top = table_top - 180.0
     for other in other_bboxes or []:
         if len(other) == 4 and other[3] <= table_top and min(x1, other[2]) - max(x0, other[0]) > 0:
             context_top = max(context_top, other[3])
@@ -144,7 +164,7 @@ def _pdf_table_context(page: Any, bbox: tuple[float, ...], other_bboxes: list[tu
     for line in lines:
         gap = table_top - line["bottom"]
         overlap = min(x1, line["x1"]) - max(x0, line["x0"])
-        if gap >= 0 and gap <= 72.0 and line["top"] >= context_top and overlap > 0:
+        if gap >= 0 and gap <= 180.0 and line["top"] >= context_top and overlap > 0:
             nearby.append((gap, line))
     if not nearby:
         return ""
@@ -260,26 +280,60 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         context_node: Tag = tbl
         depth = 0
         heading_level: int | None = None
-        while context_node.parent is not None and len(context_parts) < 4 and depth < 8:
+        paragraph_context_count = 0
+
+        def add_context_element(
+            element: Tag,
+            context: list[str],
+            current_heading_level: int | None,
+            paragraph_count: int,
+        ) -> tuple[bool, int | None, int]:
+            if element.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+                element_heading_level = int(element.name[1])
+                if current_heading_level is not None and element_heading_level >= current_heading_level:
+                    return False, current_heading_level, paragraph_count
+                context.append(element.get_text(" ", strip=True))
+                return True, element_heading_level, paragraph_count
+            if element.name == "p" and paragraph_count < 4:
+                context.append(element.get_text(" ", strip=True))
+                paragraph_count += 1
+            return True, current_heading_level, paragraph_count
+
+        while context_node.parent is not None and depth < 32:
+            if depth > 0 and context_node.parent.name in {"body", "html", "[document]"}:
+                break
             depth += 1
             prev = context_node.previous_sibling
             while isinstance(prev, NavigableString) and not str(prev).strip():
                 prev = prev.previous_sibling
             if prev is None:
-                if context_node.parent.name in {"body", "html"}:
+                if context_node.parent.name in {"body", "html", "[document]"}:
                     break
                 context_node = context_node.parent
                 continue
             if not isinstance(prev, Tag):
                 break
             if prev.name in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
-                if prev.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-                    current_heading_level = int(prev.name[1])
-                    if heading_level is not None and current_heading_level >= heading_level:
+                keep_context, heading_level, paragraph_context_count = add_context_element(
+                    prev, context_parts, heading_level, paragraph_context_count,
+                )
+                if not keep_context:
+                    break
+            elif prev.name in {"div", "section", "article", "main", "aside", "header", "footer"}:
+                nested_context = prev.find_all(["p", "h1", "h2", "h3", "h4", "h5", "h6"])
+                stop_at_heading_boundary = False
+                for element in reversed(nested_context):
+                    if element.find_parent("table") is not None:
+                        continue
+                    keep_context, heading_level, paragraph_context_count = add_context_element(
+                        element, context_parts, heading_level, paragraph_context_count,
+                    )
+                    if not keep_context:
+                        stop_at_heading_boundary = True
                         break
-                    heading_level = current_heading_level
-                context_parts.append(prev.get_text(" ", strip=True))
-            elif prev.name not in {"div", "section", "article", "main", "aside", "header", "footer"}:
+                if stop_at_heading_boundary:
+                    break
+            else:
                 break
             context_node = prev
         adjacent_context = " ".join(reversed(context_parts))
@@ -297,7 +351,7 @@ def _norm_text(value: str) -> str:
 def _column_semantic_conflict(
     col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None,
     table_context: str = "", row_label: str = "", expected_funding_stream: str | None = None,
-    expected_reporting_year: str | None = None,
+    expected_reporting_year: str | None = None, expected_measure: str | None = None,
 ) -> str:
     semantic_context = f"{col_header} {table_context} {row_label}"
     spent = bool(_POT_SPEND_HDR_RE.search(semantic_context))
@@ -328,11 +382,11 @@ def _column_semantic_conflict(
     ) or (status_key == "unallocated" and (allocated or allocated_not_spent))
     conflict = conflict or (status_key in {"unallocated", "allocated_unspent"} and secured)
     conflict = conflict or (status_key == "spent_in_year" and (balance or secured or receipt))
-    conflict = conflict or (status_key == "secured_not_received" and (spent or balance))
+    conflict = conflict or (status_key == "secured_not_received" and (spent or balance or receipt))
     conflict = conflict or (source_key == "remaining_balance" and (spent or receipt or secured) and not allocated_not_spent)
     conflict = conflict or (source_key == "in_year_spend" and (balance or receipt or secured))
     conflict = conflict or (source_key == "in_year_receipts" and (spent or balance or secured))
-    conflict = conflict or (source_key == "secured_agreement" and (spent or balance))
+    conflict = conflict or (source_key == "secured_agreement" and (spent or balance or receipt))
     conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(period_context)))
     conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(period_context)))
     stream_key = (expected_funding_stream or "").casefold().replace("_", " ")
@@ -361,13 +415,26 @@ def _column_semantic_conflict(
         or re.search(r"\btfl\s+(?:cil|levy|pass[\s-]?through|remittance)\b", row_label, re.I)
     )
     stream_conflict = (
-        (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278))
+        (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278 or has_tfl))
         or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278 or has_tfl))
         or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278 or has_tfl))
         or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106))
         or (stream_key == "mayoral cil" and (not has_mayoral or has_borough_cil or has_ncil or has_s106 or has_s278))
     )
     conflict = conflict or stream_conflict
+    if expected_measure:
+        expected_measure_pattern = _EXPECTED_MEASURE_RE.get(expected_measure)
+        if expected_measure_pattern is None:
+            conflict = True
+        else:
+            measure_context = f"{col_header} {table_context} {row_label}"
+            header_has_expected_measure = bool(expected_measure_pattern.search(col_header))
+            header_has_other_measure = any(
+                key != expected_measure and pattern.search(col_header)
+                for key, pattern in _EXPECTED_MEASURE_RE.items()
+            )
+            conflict = conflict or not bool(expected_measure_pattern.search(measure_context))
+            conflict = conflict or (header_has_other_measure and not header_has_expected_measure)
     if expected_reporting_year:
         expected_year = re.fullmatch(r"\s*((?:19|20)\d{2})(?:\s*[/\-–—]\s*((?:19|20)?\d{2}))?\s*", expected_reporting_year)
         if expected_year:
@@ -396,6 +463,7 @@ def _column_semantic_conflict(
             f"reporting_basis={reporting_basis!r}" if reporting_basis else "",
             f"expected_funding_stream={expected_funding_stream!r}" if expected_funding_stream else "",
             f"expected_reporting_year={expected_reporting_year!r}" if expected_reporting_year else "",
+            f"expected_measure={expected_measure!r}" if expected_measure else "",
         ) if value
     )
     return f"column header {col_header!r} conflicts with reported {details}"
@@ -405,7 +473,8 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
     col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
     page_numbers: set[int | str] | None = None, status: str | None = None,
     source_table_type: str | None = None, reporting_basis: str | None = None,
-    expected_funding_stream: str | None = None, expected_reporting_year: str | None = None) -> tuple[bool, TableCell | None, str]:
+    expected_funding_stream: str | None = None, expected_reporting_year: str | None = None,
+    expected_measure: str | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
     if conflict := _column_semantic_conflict(
@@ -420,6 +489,7 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
         col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis,
         table_context=cell.table_context, row_label=cell.row_label,
         expected_funding_stream=expected_funding_stream, expected_reporting_year=expected_reporting_year,
+        expected_measure=expected_measure,
     ):
         return False, cell, conflict
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):

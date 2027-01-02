@@ -687,6 +687,28 @@ def _expected_funding_stream_for_raw(obj: dict[str, Any], path: str) -> str | No
     return None
 
 
+def _expected_measure_for_raw(path: str) -> str | None:
+    return {
+        "cil.para_1a_demand_notices_issued": "demand_notices",
+        "cil.para_1b_receipts_in_year": "receipts",
+        "cil.para_1c_prior_receipts_unallocated": "prior_unallocated",
+        "cil.para_1e_expenditure_in_year": "expenditure",
+        "cil.para_1f_allocated_not_spent": "allocated_unspent",
+        "cil.para_1g_iii_admin_expenses": "administration",
+        "cil.para_1l_i_retained_in_year_strategic": "retained",
+        "cil.para_1l_ii_retained_prior_strategic": "retained",
+        "cil.para_1l_iii_retained_in_year_ncil": "retained",
+        "cil.para_1l_iv_retained_prior_ncil": "retained",
+        "cil.total_unspent_borough_cil_gbp": "unspent_balance",
+        "s106.para_3a_secured_in_year": "secured",
+        "s106.para_3b_received_in_year": "receipts",
+        "s106.para_3c_prior_received_unallocated": "prior_unallocated",
+        "s106.para_3e_allocated_not_spent": "allocated_unspent",
+        "s106.para_3f_spent_in_year": "expenditure",
+        "s106.para_3i_total_retained_end_of_year": "retained",
+    }.get(path)
+
+
 def validate_record(
     data: dict[str, Any],
     schema: dict[str, Any] | None = None,
@@ -1297,6 +1319,7 @@ def validate_record(
             lbl = str(cit.get("verbatim_row_label") or "")
 
             expected_stream = _expected_funding_stream_for_raw(obj, path)
+            expected_measure = _expected_measure_for_raw(path)
 
             if not src_url or pnum in (None, "") or not lbl:
                 emit_raw_audit(f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label")
@@ -1407,6 +1430,7 @@ def validate_record(
                     page_numbers=cited_page_numbers, status=obj.get("status"),
                     source_table_type=obj.get("source_table_type"), reporting_basis=obj.get("reporting_basis"),
                     expected_funding_stream=expected_stream, expected_reporting_year=data.get("reporting_year"),
+                    expected_measure=expected_measure,
                 )
                 if not ok_cell:
                     emit_raw_audit(f"[H1.2] {path}: {cell_msg}")
