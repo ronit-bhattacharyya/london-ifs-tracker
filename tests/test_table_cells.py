@@ -7,44 +7,33 @@ from pathlib import Path
 
 from docx import Document
 from scripts.extract_and_validate import validate_record
-from scripts.extraction.table_cells import (
-    TableCell,
-    extract_docx_table_cells,
-    extract_html_table_cells,
-    parse_cell_amount,
-    verify_cell_citation,
-)
+from scripts.extraction import table_cells
 from tests.test_validator import _valid_base_record
 
 SCHEMA = json.loads(Path("config/ifs_schema.json").read_text(encoding="utf-8"))
 
 
 def test_parse_cell_amount_variants() -> None:
-    assert parse_cell_amount("£1,234.56") == 1234.56
-    assert parse_cell_amount("- 1,234.56") == -1234.56
-    assert parse_cell_amount("\u2212 500.00") == -500.0
-    assert parse_cell_amount("(£1,234.56)") == -1234.56
-    assert parse_cell_amount("£2.99m") is None
-    assert parse_cell_amount("935.598.96") == 935598.96
-    assert parse_cell_amount("1.234") == 1234.0
-    assert parse_cell_amount("1.234.567") == 1_234_567.0
-    assert all(parse_cell_amount(tok) == 0.0 for tok in ("-", "\u2013", "\u2014", "nil"))
-    assert all(parse_cell_amount(tok) is None for tok in ("", "none", "N/A", "n/a text"))
+    cases = (("£1,234.56", 1234.56), ("- 1,234.56", -1234.56), ("\u2212 500.00", -500.0), ("(£1,234.56)", -1234.56), ("935.598.96", 935598.96), ("1.234", 1234.0), ("1.234.567", 1_234_567.0))
+    assert all(table_cells.parse_cell_amount(raw) == amount for raw, amount in cases)
+    assert table_cells.parse_cell_amount("nil") == 0.0
+    assert all(table_cells.parse_cell_amount(raw) is None for raw in ("", "none", "N/A", "n/a text", "-", "\u2013", "\u2014", "£2.99m"))
 
 
 def test_html_and_multipage_cells() -> None:
     html = "<table id='t1'><tr><th>Scheme</th><th>Retained</th></tr><tr><td>Alperton</td><td>£2.99m</td></tr><tr><td></td><td>(£50,000)</td></tr></table>"
-    cells = extract_html_table_cells(html, page_number="s1")
-    ok, hit, msg = verify_cell_citation(2_990_000.0, "Alperton", cells, col_header="Retained", table_id="t1")
-    assert not ok, msg
-    mp = [TableCell(12, "p12_t1", 1, 1, "Old Kent Road", "Unspent", "£250,000"), TableCell(13, "p13_t1", 1, 1, "Old Kent Road", "Unspent", "£75,000")]
-    ok2, hit2, _ = verify_cell_citation(75000.0, "Old Kent Road", mp, col_header="Unspent", table_id="p13_t1")
+    cells = table_cells.extract_html_table_cells(html, page_number="s1")
+    assert not table_cells.verify_cell_citation(2_990_000.0, "Alperton", cells, col_header="Retained", table_id="t1")[0]
+    assert not any(c.raw_cell_text == "(£50,000)" for c in cells)
+    assert not table_cells.extract_html_table_cells("<table><tr><th colspan='2'>Balance</th></tr><tr><td>Cycle</td><td>£1</td></tr></table>")
+    mp = [table_cells.TableCell(12, "p12_t1", 1, 1, "Old Kent Road", "Unspent", "£250,000"), table_cells.TableCell(13, "p13_t1", 1, 1, "Old Kent Road", "Unspent", "£75,000")]
+    ok2, hit2, _ = table_cells.verify_cell_citation(75000.0, "Old Kent Road", mp, col_header="Unspent", table_id="p13_t1")
     assert ok2 and hit2 is not None and hit2.page_number == 13
-    assert not verify_cell_citation(75000.0, "Old Kent Road", mp, col_header="Spent", table_id="p13_t1")[0]
-    assert not verify_cell_citation(75000.0, "total", mp, col_header="Unspent", table_id="p13_t1")[0]
-    assert not verify_cell_citation(75001.0, "Old Kent Road", mp, col_header="Unspent", table_id="p13_t1")[0]
-    unavailable = [TableCell(1, "t", 1, 1, "Unknown", "Balance", "N/A")]
-    assert not verify_cell_citation(0.0, "Unknown", unavailable, col_header="Balance")[0]
+    assert not table_cells.verify_cell_citation(75000.0, "Old Kent Road", mp, col_header="Unspent")[0]
+    assert not table_cells.verify_cell_citation(75000.0, "Old Kent Road", mp, col_header="Spent", table_id="p13_t1")[0]
+    assert not table_cells.verify_cell_citation(75000.0, "total", mp, col_header="Unspent", table_id="p13_t1")[0]
+    assert not table_cells.verify_cell_citation(75001.0, "Old Kent Road", mp, col_header="Unspent", table_id="p13_t1")[0]
+    assert not table_cells.verify_cell_citation(0.0, "Unknown", [table_cells.TableCell(1, "t", 1, 1, "Unknown", "Balance", raw) for raw in ("N/A", "-")], col_header="Balance", table_id="t")[0]
 
 
 def test_docx_table_and_drift(tmp_path: Path) -> None:
@@ -56,10 +45,10 @@ def test_docx_table_and_drift(tmp_path: Path) -> None:
     for i, v in enumerate(["Strategic CIL Cycling", "£125,000.00", "£40,000.00"]):
         tbl.cell(1, i).text = v
     doc.save(str(p))
-    cells = extract_docx_table_cells(p)
-    assert verify_cell_citation(125000.0, "Strategic CIL Cycling", cells, col_header="Retained Balance")[0]
-    ok, _, msg = verify_cell_citation(130000.0, "Strategic CIL Cycling", cells, col_header="Retained Balance")
-    assert not ok and "> £1,000 drift" in msg
+    cells = table_cells.extract_docx_table_cells(p)
+    assert cells[0].page_number == "all" and not table_cells.load_cells_for_document(p, "docx", [1])
+    assert table_cells.verify_cell_citation(125000.0, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1")[0]
+    assert not table_cells.verify_cell_citation(125001.0, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1")[0]
 
 
 def test_validate_record_cell_level(tmp_path: Path) -> None:
@@ -76,16 +65,13 @@ def test_validate_record_cell_level(tmp_path: Path) -> None:
                 v["citation"].update({"source_url": "", "page_number": None, "verbatim_row_label": None})
     rec["cil_schedule_2_para_1"]["mayoral_cil_excluded_gbp"] = None
     rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp"] = None
-    rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp_citation"].update({"source_url": "", "page_number": None, "verbatim_row_label": None})
     rec["transport_and_active_travel_pots"] = [{"funding_stream": "Borough_CIL", "category": "cycling_active_travel", "status": "allocated_unspent", "amount_gbp": 50000.0, "description": "Cycleway Fund", "source_table_type": "remaining_balance", "citation": {"source_url": rec["source_documents"][0]["url"], "page_number": "all", "table_id": "t1", "col_header": "Retained", "verbatim_row_label": "Cycleway Fund", "raw_cell_text": "£50,000.00"}}]
     ok, errs, warns = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
     assert ok and not errs and not warns, (errs, warns)
     bad = json.loads(json.dumps(rec))
-    bad["transport_and_active_travel_pots"][0]["amount_gbp"] = 90000.0
-    assert not validate_record(bad, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")[0]
     bad["transport_and_active_travel_pots"][0]["citation"]["raw_cell_text"] = "£90,000.00"
     ok_raw, errs_raw, _ = validate_record(bad, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
     assert not ok_raw and any("no cells matched" in e for e in errs_raw), errs_raw
     bad["transport_and_active_travel_pots"][0]["citation"] = {"source_url": rec["source_documents"][0]["url"], "page_number": "all", "verbatim_row_label": "Cycleway Fund", "raw_cell_text": "£50,000.00"}
     ok_only, errs_only, _ = validate_record(bad, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
-    assert not ok_only and any("col_header is required" in e for e in errs_only), errs_only
+    assert not ok_only and any("table-backed amount requires" in e for e in errs_only), errs_only

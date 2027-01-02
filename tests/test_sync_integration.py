@@ -34,6 +34,7 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             continue
         url = f"https://fixture.invalid/{code}/synthetic.html"
         rows = [f"Synthetic test source for {code}"]
+        table_rows = []
         for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
             section = record[section_name]
             for key, value in list(section.items()):
@@ -62,14 +63,15 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
             if not pot.get("lat") and not pot.get("lon"):
                 label += f" fixture row {index + 1}"
-            citation.update(source_url=url, page_number=1, table_ref="Synthetic fixture table", verbatim_row_label=label)
+            amount = f"£{float(pot['amount_gbp']):,.2f}"
+            citation.update(source_url=url, page_number=1, table_id="synthetic-pots", col_header="Amount", raw_cell_text=amount, table_ref="Synthetic fixture table", verbatim_row_label=label)
             pot["source_table_type"] = {
                 "unallocated": "remaining_balance", "allocated_unspent": "remaining_balance",
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
                 "unverified": "gross_allocation",
             }[pot["status"]]
-            rows.append(f"{label} £{float(pot['amount_gbp']):,.2f} | synthetic row terminator")
-        content = ("<html><body>" + "".join(f"<p>{html.escape(row)}</p>" for row in rows) + "</body></html>").encode()
+            table_rows.append(f"<tr><td>{html.escape(label)}</td><td>{amount}</td></tr>")
+        content = ("<html><body>" + "".join(f"<p>{html.escape(row)}</p>" for row in rows) + "<table id='synthetic-pots'><tr><th>Project</th><th>Amount</th></tr>" + "".join(table_rows) + "</table></body></html>").encode()
         doc = raw_dir / code / "synthetic.html"
         doc.parent.mkdir()
         doc.write_bytes(content)

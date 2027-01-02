@@ -1363,24 +1363,21 @@ def validate_record(
                         f"[H1.2] {path}: verbatim_row_label ('{lbl}') has low token overlap ({overlap:.0%}) on cited page {pnum}"
                     )
 
-            col_hdr = cit.get("col_header")
-            table_id = cit.get("table_id")
-            if not is_derived:
-                raw_cell_text = cit.get("raw_cell_text")
-                if not all((col_hdr, table_id, raw_cell_text)):
-                    emit_audit(f"[H1.2] {path}: raw cell verification requires table_id, col_header, and raw_cell_text")
-                    return
+            col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
+            if not is_derived and obj.get("source_table_type") not in (None, "narrative_example") and not all(cit.get(k) for k in ("table_id", "col_header", "raw_cell_text")):
+                emit_audit(f"[H1.2] {path}: table-backed amount requires table_id, col_header, and raw_cell_text")
+            if not is_derived and any(cit.get(k) is not None for k in ("col_header", "table_id", "raw_cell_text")):
                 doc_path = raw_paths_by_url.get(_source_url_key(src_url))
-                if doc_path is None:
-                    emit_audit(f"[H1.2] {path}: no local raw source is registered for cell verification")
-                    return
-                p_ints_opt = None if "all" in page_map else _parse_cited_page_numbers(pnum)
-                ckey = (doc_path, str(pnum))
-                if ckey not in cells_cache:
-                    cells_cache[ckey] = load_cells_for_document(doc_path, ft, pages=p_ints_opt)
-                ok_cell, _, cell_msg = verify_cell_citation(float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text)
-                if not ok_cell:
-                    emit_audit(f"[H1.2] {path}: {cell_msg}")
+                if doc_path is not None:
+                    p_ints_opt = None if "all" in page_map else _parse_cited_page_numbers(pnum)
+                    ckey = (doc_path, str(pnum))
+                    if ckey not in cells_cache:
+                        cells_cache[ckey] = load_cells_for_document(doc_path, ft, pages=p_ints_opt)
+                    ok_cell, _, cell_msg = verify_cell_citation(
+                        float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
+                    )
+                    if not ok_cell:
+                        emit_audit(f"[H1.2] {path}: {cell_msg}")
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-NIL_TOKENS = frozenset({"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "nil"})
+NIL_TOKENS = frozenset({"nil"})
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
 
 
@@ -57,12 +57,11 @@ def _grid_to_cells(
         return []
     headers = [re.sub(r"\s+", " ", c).strip() for c in rows[0]]
     cells: list[TableCell] = []
-    last_label = ""
     for r_idx, row in enumerate(rows[1:], start=1):
         first = re.sub(r"\s+", " ", row[0]).strip() if row else ""
-        row_label = first or last_label
-        if first:
-            last_label = first
+        if not first:
+            continue
+        row_label = first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             box = bboxes[r_idx][c_idx] if bboxes and r_idx < len(bboxes) and c_idx < len(bboxes[r_idx]) else None
@@ -93,7 +92,7 @@ def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
     doc = Document(str(file_path))
     return [
         c for t_idx, tbl in enumerate(doc.tables)
-        for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], 1, f"docx_t{t_idx + 1}")
+        for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], "all", f"docx_t{t_idx + 1}")
     ]
 
 
@@ -103,6 +102,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
     soup = BeautifulSoup(html_text, "html.parser")
     out: list[TableCell] = []
     for t_idx, tbl in enumerate(soup.find_all("table")):
+        if any(c.get("colspan", "1") != "1" or c.get("rowspan", "1") != "1" for c in tbl.find_all(["th", "td"])):
+            continue
         rows = [[c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])] for tr in tbl.find_all("tr")]
         rows = [r for r in rows if r]
         out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}")))
@@ -117,9 +118,9 @@ def verify_cell_citation(
     amount_gbp: float, row_label: str, cells: list[TableCell],
     *, col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
 ) -> tuple[bool, TableCell | None, str]:
-    if not col_header:
-        return False, None, "col_header is required for cell verification"
-    cands = [c for c in cells if (not table_id or c.table_id == table_id) and _norm_text(c.col_header) == _norm_text(col_header)]
+    if not table_id or not col_header:
+        return False, None, "table_id and col_header are required for cell verification"
+    cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header)]
     if raw_cell_text is not None:
         cands = [c for c in cands if _norm_text(c.raw_cell_text) == _norm_text(raw_cell_text)]
     if not cands:
@@ -148,7 +149,7 @@ def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | 
     if ft == "pdf":
         return extract_pdf_table_cells(file_path, pages=pages)
     if ft == "docx":
-        return extract_docx_table_cells(file_path)
+        return extract_docx_table_cells(file_path) if pages is None else []
     if ft == "html":
         return extract_html_table_cells(file_path.read_text(encoding="utf-8", errors="replace"))
     return []
