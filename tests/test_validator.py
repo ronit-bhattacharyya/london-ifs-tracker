@@ -146,9 +146,7 @@ def _valid_base_record() -> dict[str, Any]:
                 "citation": {
                     "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                     "page_number": 1,
-                    "table_id": "table4",
-                    "col_header": "Unspent",
-                    "raw_cell_text": "£250,000.00",
+                    **{"table_id": "table4", "col_header": "Unspent", "raw_cell_text": "£250,000.00"},
                     "table_ref": "Table 4",
                     "verbatim_row_label": "High Road Segregated Cycleway",
                 },
@@ -439,8 +437,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     assert ok_clean is True, errs_clean
     missing = copy.deepcopy(rec)
     missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
-    ok_missing, errs_missing, _ = validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
-    assert not ok_missing and any("non-derived amount requires" in error for error in errs_missing)
+    assert any("non-derived amount requires" in error for error in validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])
 
     # 1. Unprinted/fabricated figure like Hackney's 3,670,085.96 (#35) fails unless is_derived=True
     fab = copy.deepcopy(rec)

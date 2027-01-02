@@ -6,8 +6,7 @@ from scripts.extraction import table_cells
 
 def test_cell_parsing_and_html_verification() -> None:
     cases = (("£1,234.56", 1234.56), ("- 1,234.56", -1234.56), ("− 500.00", -500), ("(£1,234.56)", -1234.56), ("935.598.96", 935598.96), ("1.234", 1234), ("1.234.567", 1234567))
-    assert all(table_cells.parse_cell_amount(raw) == value for raw, value in cases) and table_cells.parse_cell_amount("nil") == 0
-    assert all(table_cells.parse_cell_amount(v) is None for v in ("", "none", "N/A", "n/a text", "-", "–", "—", "£2.99m"))
+    assert all(table_cells.parse_cell_amount(raw) == value for raw, value in cases) and table_cells.parse_cell_amount("nil") == 0 and all(table_cells.parse_cell_amount(v) is None for v in ("", "none", "N/A", "n/a text", "-", "–", "—", "£2.99m"))
     html = "<table id='t1'><tr><th>Scheme</th><th>Retained</th></tr><tr><td>Alperton</td><td>£2.99m</td></tr><tr><td></td><td>£50,000</td></tr></table>"
     cells = table_cells.extract_html_table_cells(html, "s1")
     assert not table_cells.verify_cell_citation(2990000, "Alperton", cells, col_header="Retained", table_id="t1")[0] and not any(c.raw_cell_text == "£50,000" for c in cells)

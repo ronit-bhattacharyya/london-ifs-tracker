@@ -124,9 +124,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 title = not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1" and any(c.name == "th" for c in next_cells)
                 if title:
                     continue
-                rows = []
-                break
-            if any(c.name == "th" for c in cols) and (header_rows := header_rows + 1) > 1:
+            if spanned or (any(c.name == "th" for c in cols) and (header_rows := header_rows + 1) > 1):
                 rows = []
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
