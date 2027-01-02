@@ -1379,6 +1379,7 @@ def validate_record(
                     amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text,
                     page_numbers=cited_page_numbers, status=obj.get("status"),
                     source_table_type=obj.get("source_table_type"), reporting_basis=obj.get("reporting_basis"),
+                    expected_funding_stream=obj.get("funding_stream"),
                 )
                 if not ok_cell:
                     emit_audit(f"[H1.2] {path}: {cell_msg}")

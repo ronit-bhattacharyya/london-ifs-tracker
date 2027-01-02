@@ -43,6 +43,7 @@ class TableCell:
     raw_cell_text: str
     bbox: tuple[float, ...] | None = None
     unit_scale: float | None = 1.0
+    table_context: str = ""
 
 
 def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow_any_decimal: bool = False) -> Decimal | None:
@@ -97,18 +98,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             boxes.pop(1)
     elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
         return []
-    table_qualifiers = [
-        match.group(0)
-        for _, match in sorted(
-            [(match.start(), match) for pattern in (_TABLE_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(table_context)],
-            key=lambda item: item[0],
-        )
-    ]
-    table_qualifiers = list(dict.fromkeys(table_qualifiers))
-    existing_context = section_label.casefold()
-    table_qualifiers = [qualifier for qualifier in table_qualifiers if qualifier.casefold() not in existing_context]
-    if table_qualifiers:
-        section_label = " / ".join([*table_qualifiers, *([section_label] if section_label else [])])
+    table_context = " ".join(filter(None, (table_context, section_label)))
     cells: list[TableCell] = []
     for r_idx, row in enumerate(rows[1:], start=1):
         first = " ".join(row[0].split()) if row else ""
@@ -121,12 +111,10 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
                 for pattern in (_TABLE_HEADER_QUALIFIER_RE, _TABLE_PERIOD_RE)
                 for match in pattern.finditer(hdr)
             ))
-            existing_cell_context = section_label.casefold()
-            header_qualifiers = [qualifier for qualifier in header_qualifiers if qualifier.casefold() not in existing_cell_context]
-            cell_section_label = " / ".join([*header_qualifiers, *([section_label] if section_label else [])])
-            row_label = f"{cell_section_label} / {first}" if cell_section_label else first
+            cell_context = " ".join(filter(None, (table_context, " ".join(header_qualifiers))))
+            row_label = first
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label)))
+            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label), cell_context))
     return cells
 
 
@@ -287,10 +275,13 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                     break
                 context_node = context_node.parent
                 continue
-            if not isinstance(prev, Tag) or prev.name not in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
+            if not isinstance(prev, Tag):
                 break
-            context_parts.append(prev.get_text(" ", strip=True))
-            if prev.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            if prev.name in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
+                context_parts.append(prev.get_text(" ", strip=True))
+                if prev.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+                    break
+            elif prev.name not in {"div", "section", "article", "main", "aside", "header", "footer"}:
                 break
             context_node = prev
         adjacent_context = " ".join(reversed(context_parts))
@@ -306,7 +297,8 @@ def _norm_text(value: str) -> str:
 
 
 def _column_semantic_conflict(
-    col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None
+    col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None,
+    table_context: str = "", expected_funding_stream: str | None = None,
 ) -> str:
     header = col_header.casefold()
     spent = bool(_POT_SPEND_HDR_RE.search(header))
@@ -317,6 +309,7 @@ def _column_semantic_conflict(
     status_key = (status or "").casefold()
     source_key = (source_table_type or "").casefold()
     basis_key = (reporting_basis or "").casefold()
+    context = f"{col_header} {table_context}"
 
     conflict = (
         status_key in {"unallocated", "allocated_unspent"}
@@ -325,12 +318,30 @@ def _column_semantic_conflict(
     ) or (status_key == "unallocated" and allocated_not_spent)
     conflict = conflict or (status_key == "spent_in_year" and (balance or secured or receipt))
     conflict = conflict or (status_key == "secured_not_received" and (spent or balance))
-    conflict = conflict or (source_key == "remaining_balance" and spent and not allocated_not_spent)
+    conflict = conflict or (source_key == "remaining_balance" and (spent or receipt) and not allocated_not_spent)
     conflict = conflict or (source_key == "in_year_spend" and (balance or receipt or secured))
     conflict = conflict or (source_key == "in_year_receipts" and (spent or balance or secured))
     conflict = conflict or (source_key == "secured_agreement" and (spent or balance))
-    conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(header)))
-    conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(header)))
+    conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(context)))
+    conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(context)))
+    stream_key = (expected_funding_stream or "").casefold().replace("_", " ")
+    header_has_source = bool(re.search(
+        r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line|s\s*106|borough(?:\s+cil)?|"
+        r"neighbourhood\s+cil|ncil|s\s*278)\b", col_header, re.I,
+    ))
+    qualifier_context = col_header if header_has_source else table_context
+    has_mayoral = bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", qualifier_context, re.I))
+    has_s106 = bool(re.search(r"\bs\s*106\b", qualifier_context, re.I))
+    has_borough_cil = bool(re.search(r"\bborough(?:\s+cil)?\b", qualifier_context, re.I))
+    has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", qualifier_context, re.I))
+    has_s278 = bool(re.search(r"\bs\s*278\b", qualifier_context, re.I))
+    stream_conflict = (
+        (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278))
+        or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278))
+        or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278))
+        or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106))
+    )
+    conflict = conflict or stream_conflict
     if not conflict:
         return ""
     details = ", ".join(
@@ -338,6 +349,7 @@ def _column_semantic_conflict(
             f"status={status!r}" if status else "",
             f"source_table_type={source_table_type!r}" if source_table_type else "",
             f"reporting_basis={reporting_basis!r}" if reporting_basis else "",
+            f"expected_funding_stream={expected_funding_stream!r}" if expected_funding_stream else "",
         ) if value
     )
     return f"column header {col_header!r} conflicts with reported {details}"
@@ -346,17 +358,24 @@ def _column_semantic_conflict(
 def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[TableCell], *,
     col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
     page_numbers: set[int | str] | None = None, status: str | None = None,
-    source_table_type: str | None = None, reporting_basis: str | None = None) -> tuple[bool, TableCell | None, str]:
+    source_table_type: str | None = None, reporting_basis: str | None = None,
+    expected_funding_stream: str | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
     if conflict := _column_semantic_conflict(
-        col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis
+        col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis,
+        expected_funding_stream=expected_funding_stream,
     ):
         return False, None, conflict
     cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label) and (page_numbers is None or c.page_number in page_numbers)]
     if len(cands) != 1:
         return False, None, f"{'ambiguous duplicate' if cands else 'no'} cell for table_id={table_id!r}, col_header={col_header!r}, row_label={row_label!r}"
     cell = cands[0]
+    if conflict := _column_semantic_conflict(
+        col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis,
+        table_context=cell.table_context, expected_funding_stream=expected_funding_stream,
+    ):
+        return False, cell, conflict
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):
         return False, cell, f"raw_cell_text mismatch: expected {raw_cell_text!r}, got {cell.raw_cell_text!r}"
     parsed = parse_cell_amount(cell.raw_cell_text, allow_any_decimal=cell.unit_scale == 1000)

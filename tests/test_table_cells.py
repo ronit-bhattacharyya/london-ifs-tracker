@@ -203,11 +203,11 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[0]
 
     section_cases = (
-        ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Section / Cycleway", 250),
-        ([["Row", "Amount (£)"], ["2024/25", ""], ["Cycleway", "£250"]], "2024/25 / Cycleway", 250),
-        ([["Row", "Amount (£)"], ["Mayoral CIL", ""], ["Cycleway", "£250"]], "Mayoral CIL / Cycleway", 250),
-        ([["Row", "Amount (£)"], ["Amount from Mayoral CIL", ""], ["Receipts", "£250"]], "Amount from Mayoral CIL / Receipts", 250),
-        ([["Row", "Amount (GBP)"], ["Amounts in GBP – Mayoral CIL", ""], ["Receipts", "GBP 250"]], "Amounts in GBP – Mayoral CIL / Receipts", 250),
+        ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Cycleway", 250),
+        ([["Row", "Amount (£)"], ["2024/25", ""], ["Cycleway", "£250"]], "Cycleway", 250),
+        ([["Row", "Amount (£)"], ["Mayoral CIL", ""], ["Cycleway", "£250"]], "Cycleway", 250),
+        ([["Row", "Amount (£)"], ["Amount from Mayoral CIL", ""], ["Receipts", "£250"]], "Receipts", 250),
+        ([["Row", "Amount (GBP)"], ["Amounts in GBP – Mayoral CIL", ""], ["Receipts", "GBP 250"]], "Receipts", 250),
         ([["Row", "Amount (£)"], ["Old", "-"], ["New", "£250"]], "New", 250),
         ([["Row", "Amount"], ["Amounts £000s", ""], ["Cycleway", "250.000"]], "Cycleway", 250000),
     )
@@ -239,51 +239,64 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "<table id='qualified_caption'><caption>Mayoral CIL receipts (£)</caption>"
         "<tr><th>Project</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
     )
-    assert not table_cells.verify_cell_citation(
+    assert table_cells.verify_cell_citation(
         250, "Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
     )[0]
-    assert table_cells.verify_cell_citation(
-        250, "Mayoral CIL / Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption",
+        expected_funding_stream="Borough_CIL",
     )[0]
     header_qualifier = table_cells._grid_to_cells(
         [["Project", "Mayoral CIL (£)"], ["Cycleway", "250"]], "all", "header_qualifier"
     )
-    assert header_qualifier[1].row_label == "Mayoral CIL / Cycleway"
+    assert header_qualifier[1].row_label == "Cycleway"
     paired_headers = table_cells._grid_to_cells(
         [["Project", "Borough CIL (£)", "Mayoral CIL (£)"], ["Cycleway", "250", "100"]],
         "all", "paired_headers",
     )
-    assert paired_headers[1].row_label == "Borough CIL / Cycleway"
-    assert paired_headers[2].row_label == "Mayoral CIL / Cycleway"
+    assert paired_headers[1].row_label == paired_headers[2].row_label == "Cycleway"
+    assert table_cells.verify_cell_citation(
+        250, "Cycleway", paired_headers, col_header="Borough CIL (£)", table_id="paired_headers",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        100, "Cycleway", paired_headers, col_header="Mayoral CIL (£)", table_id="paired_headers",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     period_caption = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "period_caption",
         table_context="2024/25 cumulative receipts (£)",
     )
-    assert period_caption[1].row_label == "2024/25 / cumulative / Receipts"
+    assert period_caption[1].row_label == "Receipts"
     assert not table_cells.verify_cell_citation(
-        250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption"
+        250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption", reporting_basis="in_year"
+    )[0]
+    assert table_cells.verify_cell_citation(
+        250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption", reporting_basis="cumulative"
     )[0]
     for qualifier in ("MCIL2", "Crossrail"):
         protected_caption = table_cells.extract_html_table_cells(
             f"<table id='{qualifier.lower()}'><caption>{qualifier} receipts (£)</caption>"
             "<tr><th>Project</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
         )
-        assert not table_cells.verify_cell_citation(
+        assert table_cells.verify_cell_citation(
             250, "Cycleway", protected_caption, col_header="Amount", table_id=qualifier.lower()
         )[0]
-        assert table_cells.verify_cell_citation(
-            250, f"{qualifier} / Cycleway", protected_caption, col_header="Amount", table_id=qualifier.lower()
+        assert not table_cells.verify_cell_citation(
+            250, "Cycleway", protected_caption, col_header="Amount", table_id=qualifier.lower(),
+            expected_funding_stream="Borough_CIL",
         )[0]
     adjacent_qualifier = table_cells.extract_html_table_cells(
         "<section id='qualified-page'><h2>MCIL2 allocations</h2><table id='adjacent-qualifier'>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
         "qualified-page",
     )
-    assert not table_cells.verify_cell_citation(
+    assert table_cells.verify_cell_citation(
         250, "Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier"
     )[0]
-    assert table_cells.verify_cell_citation(
-        250, "MCIL2 / Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier"
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier",
+        expected_funding_stream="Borough_CIL",
     )[0]
     separated_context = table_cells.extract_html_table_cells(
         "<section id='separated-context'><h2>Mayoral CIL receipts (£ millions)</h2>"
@@ -292,7 +305,8 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "separated-context",
     )
     separated_cell = next(cell for cell in separated_context if cell.col_index == 1)
-    assert separated_cell.row_label == "Mayoral CIL / Cycleway"
+    assert separated_cell.row_label == "Cycleway"
+    assert "Mayoral CIL" in separated_cell.table_context
     assert separated_cell.unit_scale is None
     wrapper_heading = table_cells.extract_html_table_cells(
         "<section id='wrapper-context'><h2>Mayoral CIL receipts (£)</h2><div>"
@@ -300,13 +314,22 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "<tr><td>Cycleway</td><td>250</td></tr></table></div></section>",
         "wrapper-context",
     )
-    assert wrapper_heading[1].row_label == "Mayoral CIL / Cycleway"
+    assert wrapper_heading[1].row_label == "Cycleway"
+    assert "Mayoral CIL" in wrapper_heading[1].table_context
+    intervening_wrapper = table_cells.extract_html_table_cells(
+        "<section id='intervening-wrapper'><h2>Mayoral CIL</h2><div>Summary</div>"
+        "<table id='wrapper-table'><tr><th>Project</th><th>Amount (£)</th></tr>"
+        "<tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "intervening-wrapper",
+    )
+    assert intervening_wrapper[1].row_label == "Cycleway"
+    assert "Mayoral CIL" in intervening_wrapper[1].table_context
     h4_context = table_cells.extract_html_table_cells(
         "<section id='h4-context'><h4>Mayoral CIL</h4><table id='h4-table'>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
         "h4-context",
     )
-    assert h4_context[1].row_label == "Mayoral CIL / Cycleway"
+    assert h4_context[1].row_label == "Cycleway"
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -368,6 +391,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
         status="unallocated", source_table_type="remaining_balance",
     )
     assert not ok_status and "conflicts with reported status='unallocated'" in status_msg
+    receipt_cells = table_cells._grid_to_cells(
+        [["Project", "CIL receipts (£)"], ["Cycleway", "250"]], "all", "receipt_mismatch"
+    )
+    ok_receipt, _, receipt_msg = table_cells.verify_cell_citation(
+        250, "Cycleway", receipt_cells, col_header="CIL receipts (£)", table_id="receipt_mismatch",
+        status="unallocated", source_table_type="remaining_balance",
+    )
+    assert not ok_receipt and "conflicts with reported" in receipt_msg
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
@@ -517,5 +548,6 @@ def test_pdf_table_context_keeps_a_nearby_heading_across_an_intervening_paragrap
         [["Project", "Amount (£)"], ["Cycleway", "2"]], 1, "pdf_context",
         unit_context=context, conflict_unit_context=context, table_context=context,
     )
-    assert cells[1].row_label == "Mayoral CIL / Cycleway"
+    assert cells[1].row_label == "Cycleway"
+    assert "Mayoral CIL" in cells[1].table_context
     assert cells[1].unit_scale is None
