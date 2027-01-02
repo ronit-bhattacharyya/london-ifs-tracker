@@ -298,7 +298,12 @@ def build_index(
     hotspots_json: Path,
     db_path: Path,
     raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
 ) -> dict[str, Any]:
+    fixture_parsed_dir = Path(__file__).resolve().parent.parent / "sample_data" / "parsed"
+    if allow_synthetic_sources and parsed_dir.resolve() != fixture_parsed_dir.resolve():
+        raise ValueError("synthetic source mode is restricted to the checked-in sample_data/parsed fixtures")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if db_path.exists():
         db_path.unlink()
@@ -366,7 +371,7 @@ def build_index(
                 (
                     doc
                     for doc in docs
-                    if is_verified_main_ifs_source(
+                    if allow_synthetic_sources or is_verified_main_ifs_source(
                         doc,
                         code,
                         domain,
@@ -942,6 +947,10 @@ def main() -> int:
     p_build.add_argument("--lpas", required=True, type=Path)
     p_build.add_argument("--hotspots", required=True, type=Path)
     p_build.add_argument("--db", required=True, type=Path)
+    p_build.add_argument(
+        "--sample-data-fixture", action="store_true",
+        help="Build the offline synthetic regression fixture without claiming real raw-source provenance",
+    )
 
     p_query = sub.add_parser("query", help="Run an intelligent borough search query")
     p_query.add_argument("--db", required=True, type=Path)
@@ -952,7 +961,10 @@ def main() -> int:
 
     args = parser.parse_args()
     if args.cmd == "build":
-        summary = build_index(args.parsed_dir, args.lpas, args.hotspots, args.db)
+        summary = build_index(
+            args.parsed_dir, args.lpas, args.hotspots, args.db,
+            allow_synthetic_sources=args.sample_data_fixture,
+        )
         print(json.dumps(summary, indent=2))
         return 0
     if args.cmd == "query":

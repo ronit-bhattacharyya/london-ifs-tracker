@@ -16,7 +16,7 @@ def _page(url: str, text: str) -> str:
 
 
 def _bundle() -> str:
-    return f"<!-- PAGE: income ({A}) -->" + _page(A, "<table id='income-table'><tr><th>Row</th><th>Amount (£)</th></tr><tr><td>Demand notices issued</td><td>£111</td></tr></table>") + f"<!-- PAGE: retained ({B}) -->" + _page(B, "retained £222; income £111")
+    return f"<!-- PAGE: income ({A}) -->" + _page(A, "<table id='income-table'><tr><th>Row</th><th>Amount (£)</th></tr><tr><td>Demand notices issued</td><td>£111</td></tr></table>") + f"<!-- PAGE: retained ({B}) -->" + _page(B, "<table id='income-table'><tr><th>Row</th><th>Amount (£)</th></tr><tr><td>Demand notices issued</td><td>£222</td></tr></table>")
 
 
 @pytest.mark.parametrize("broken", [
@@ -55,6 +55,11 @@ def test_strict_audit_requires_manifest_hash_and_correct_bundled_page(tmp_path: 
     wrong_page["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]["source_url"] = B
     ok, errors, _ = validate_record(wrong_page, raw_dir=raw, manifest=manifest, audit_strict=True)
     assert not ok and any("cited HTML anchor 'income' not found" in error for error in errors)
+    sibling_cell = copy.deepcopy(record)
+    sibling_citation = sibling_cell["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]
+    sibling_citation.update(source_url=B, page_number="retained", raw_cell_text="£111")
+    ok, errors, _ = validate_record(sibling_cell, raw_dir=raw, manifest=manifest, audit_strict=True)
+    assert not ok and any("raw_cell_text mismatch" in error or "cell mismatch" in error for error in errors), errors
     lowercase_bundle = raw / "E09000033" / "lowercase.html"
     lowercase_bundle.write_text(_bundle().replace("<!-- PAGE:", "<!-- page:"), encoding="utf-8")
     lowercase_source = dict(source, local_path="raw/E09000033/lowercase.html")

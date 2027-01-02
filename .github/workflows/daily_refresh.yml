@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   stage2-validate-index-and-eval:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,7 +35,7 @@ jobs:
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
           vars.GCP_RAW_READER_SA != '' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_RAW_READER_SA }}
@@ -44,7 +45,7 @@ jobs:
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
           vars.GCP_RAW_READER_SA != '' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
         with:
           project_id: london-developer-cash
 
@@ -56,7 +57,7 @@ jobs:
         run: gcloud storage rsync gs://london-developer-cash-ifs-raw raw --recursive --exclude='^manifest[.]json$'
 
       - name: Fetch and verify published-status source documents
-        run: python scripts/fetch_publication_sources.py --parsed-dir parsed --raw-dir raw
+        run: python scripts/fetch_publication_sources.py --parsed-dir parsed --raw-dir raw --require-local
 
       - name: Run Stage 2 Daily Sync, Hybrid Index Build & Blocking CI Gates
         id: stage2

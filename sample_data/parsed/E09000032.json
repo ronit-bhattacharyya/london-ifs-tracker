@@ -7,12 +7,11 @@
   "publication_date": "2026-12-19",
   "source_documents": [
     {
-      "url": "https://www.wandsworth.gov.uk/media/frejxx13/infrastructure_funding_statement_2025_2026.pdf",
+      "url": "https://www.wandsworth.gov.uk/planning-and-building-control/infrastructure-funding-statement-2025-26.pdf",
       "file_type": "pdf",
-      "sha256": "10b46a5443e75806b1904ead41c69cca0d1022b5e11f3c21ec62d61326f04fd9",
+      "sha256": "seedfixture0002wandsworth202526",
       "local_path": "raw/E09000032/ifs_2025_26.pdf",
-      "doc_role": "main_ifs",
-      "reporting_year": "2025/26"
+      "doc_role": "main_ifs"
     }
   ],
   "cil_schedule_2_para_1": {

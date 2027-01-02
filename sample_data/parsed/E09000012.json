@@ -7,12 +7,11 @@
   "publication_date": "2026-12-20",
   "source_documents": [
     {
-      "url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
+      "url": "https://hackney.gov.uk/media/infrastructure-funding-statement-2025-26.pdf",
       "file_type": "pdf",
-      "sha256": "6be7c8f5cce2ad3071a99162075f8e2973298e383d384c74e2a2185e76a1cb50",
+      "sha256": "seedfixture0004hackney202526",
       "local_path": "raw/E09000012/ifs_2025_26.pdf",
-      "doc_role": "main_ifs",
-      "reporting_year": "2025/26"
+      "doc_role": "main_ifs"
     }
   ],
   "cil_schedule_2_para_1": {

@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: "22"
       - name: Authenticate to Google Cloud (hosting-only preview SA)
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_PREVIEW_SA }}
@@ -155,12 +155,12 @@ jobs:
           mv data/lcc_search.staging.db data/lcc_search.db
       - name: Authenticate to Google Cloud (production deploy SA)
         if: steps.verify_sha.outputs.should_deploy == 'true'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - if: steps.verify_sha.outputs.should_deploy == 'true'
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
       - name: Deploy API to Cloud Run
         if: steps.verify_sha.outputs.should_deploy == 'true'
         run: gcloud run deploy london-developer-cash --source . --region europe-west2 --project london-developer-cash --allow-unauthenticated --quiet

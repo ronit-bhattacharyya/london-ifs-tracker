@@ -32,6 +32,19 @@ def _city() -> dict:
     return json.loads((ROOT / "parsed" / "E09000001.json").read_text(encoding="utf-8"))
 
 
+def test_synthetic_source_mode_is_limited_to_checked_in_sample_fixture(tmp_path: Path) -> None:
+    parsed = tmp_path / "parsed"
+    parsed.mkdir()
+    with pytest.raises(ValueError, match="restricted to the checked-in sample_data/parsed fixtures"):
+        build_index(
+            parsed,
+            ROOT / "config/london_lpas.csv",
+            ROOT / "config/lcc_danger_hotspots_2026.json",
+            tmp_path / "index.db",
+            allow_synthetic_sources=True,
+        )
+
+
 def _cited_spend_rows() -> list[dict]:
     return [
         {

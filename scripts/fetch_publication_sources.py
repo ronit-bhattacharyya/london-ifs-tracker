@@ -194,7 +194,7 @@ def _fetch_pinned_source(
         return provenance
 
 
-def fetch_publication_sources(parsed_dir: Path, raw_dir: Path) -> int:
+def fetch_publication_sources(parsed_dir: Path, raw_dir: Path, *, require_local: bool = False) -> int:
     manifest = load_manifest(raw_dir)
     domains = load_primary_domains()
     verified = 0
@@ -234,6 +234,8 @@ def fetch_publication_sources(parsed_dir: Path, raw_dir: Path) -> int:
         target = raw_dir.joinpath(*relative_parts[1:])
         if target.exists():
             raise ValueError(f"{code}: local source exists but does not match the manifest checksum")
+        if require_local:
+            raise ValueError(f"{code}: pinned source is missing from local raw/; remote fetching is disabled")
         try:
             subpage_urls = entry.get("subpage_urls")
             if subpage_urls is not None and (
@@ -260,8 +262,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parsed-dir", type=Path, default=Path("parsed"))
     parser.add_argument("--raw-dir", type=Path, default=Path("raw"))
+    parser.add_argument(
+        "--require-local", action="store_true",
+        help="verify only source bytes already present under raw/; do not fetch from council websites",
+    )
     args = parser.parse_args()
-    count = fetch_publication_sources(args.parsed_dir, args.raw_dir)
+    count = fetch_publication_sources(args.parsed_dir, args.raw_dir, require_local=args.require_local)
     print(f"Verified {count} main IFS source files for published-status records")
     return 0
 

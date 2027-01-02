@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
@@ -221,3 +222,35 @@ def test_html_bundle_fetches_and_pins_every_canonical_page(monkeypatch: pytest.M
     assert calls == [root_url, cil_url]
     assert target.read_bytes() == expected
     assert result.sha256 == hashlib.sha256(expected).hexdigest()
+
+
+def test_require_local_rejects_missing_raw_bytes_without_remote_fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    parsed_dir, raw_dir = tmp_path / "parsed", tmp_path / "raw"
+    parsed_dir.mkdir()
+    raw_dir.mkdir()
+    url = "https://www.westminster.gov.uk/ifs-2025-26.pdf"
+    body = b"pinned but missing local source"
+    doc = {
+        "url": url, "file_type": "pdf", "sha256": hashlib.sha256(body).hexdigest(),
+        "local_path": "raw/E09000033/ifs_2025_26.pdf", "doc_role": "main_ifs",
+        "reporting_year": "2025/26",
+    }
+    record = {
+        "lpa_code": "E09000033", "reporting_year": "2025/26",
+        "compliance_status": "published_on_time", "publication_date": "2026-12-15",
+        "source_documents": [doc],
+    }
+    (parsed_dir / "E09000033.json").write_text(json.dumps(record), encoding="utf-8")
+    manifest_entry = {
+        **doc, "status": "downloaded_manual", "bytes_written": len(body), "final_url": url,
+    }
+    (raw_dir / "manifest.json").write_text(
+        json.dumps({"E09000033": manifest_entry}), encoding="utf-8"
+    )
+
+    def fail_if_fetched(*args: object, **kwargs: object) -> None:
+        raise AssertionError("remote fetch called")
+
+    monkeypatch.setattr(fetch_module, "_fetch_pinned_source", fail_if_fetched)
+    with pytest.raises(ValueError, match="missing from local raw/; remote fetching is disabled"):
+        fetch_module.fetch_publication_sources(parsed_dir, raw_dir, require_local=True)

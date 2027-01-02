@@ -444,6 +444,10 @@ def test_raw_dir_rejects_amounts_missing_from_fixed_source_and_docx_table_breaks
     rows = [
         ("Demand notices", "£1,200,000.00"),
         ("Total CIL receipts", "£1,000,000.00"),
+        ("Borough CIL component", "£1,200,000.00"),
+        ("Borough CIL adjustment", "£500,000.00"),
+        ("Borough CIL derived component", "£375,000.00"),
+        ("NCIL derived component", "£125,000.00"),
         ("Prior unallocated CIL", "£200,000.00"),
         ("Total CIL expenditure", "£300,000.00"),
         ("CIL receipts, whenever collected, allocated but not spent during the reported year", "£500,000.00"),
@@ -574,10 +578,23 @@ def test_raw_dir_rejects_amounts_missing_from_fixed_source_and_docx_table_breaks
     derived = copy.deepcopy(rec)
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
-        "Printed components: £1,000,000.00 - £500,000.00 = £500,000.00"
+        "£1,200,000.00 - £700,000.00 = £500,000.00 (Borough CIL less Mayoral CIL)"
     )
+    # The Borough operand is cell-bound and arithmetic is valid, but the £700,000
+    # operand is explicitly a Mayoral cell and cannot be used in a Borough CIL result.
     ok_formula, errs_formula, _ = _validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
-    assert ok_formula is True, errs_formula
+    assert ok_formula is False
+    assert any("derived component (£700,000.00) has missing cell-level funding-stream binding" in e for e in errs_formula), errs_formula
+
+    ncil_derived = copy.deepcopy(rec)
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
+        "£375,000.00 + £125,000.00 = £500,000.00 (Borough CIL plus NCIL components)"
+    )
+    ok_ncil_formula, errs_ncil_formula, _ = _validate_record(
+        ncil_derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_ncil_formula is True, errs_ncil_formula
 
     # 2. Editorial brackets [...] inside verbatim_row_label are rejected
     ed = copy.deepcopy(rec)
@@ -684,3 +701,57 @@ def test_h1_4_cross_pot_lifecycle_collision_and_source_table_type() -> None:
     assert ok is False
     assert any("pavement pledge" in e and "both spendable" in e for e in errs), errs
     assert any("source_table_type='gross_allocation'" in e for e in errs), errs
+
+
+def test_unsupported_table_extraction_warns_until_strict_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw_dir = tmp_path / "raw"
+    source_path = raw_dir / "E09000033" / "unsupported.docx"
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(source_path, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Infrastructure Funding Statement 2025/26</w:t></w:r></w:p>"
+            "</w:body></w:document>",
+        )
+    digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    url = "https://www.westminster.gov.uk/ifs-2025-26.docx"
+    source = {
+        "url": url, "file_type": "docx", "sha256": digest,
+        "local_path": "raw/E09000033/unsupported.docx", "doc_role": "main_ifs",
+        "reporting_year": "2025/26",
+    }
+    manifest = {
+        "E09000033": {
+            **source, "status": "downloaded", "bytes_written": source_path.stat().st_size,
+            "final_url": url,
+        }
+    }
+    record = _valid_base_record()
+    record["source_documents"] = [source]
+
+    def bind_docx_citations(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in list(value.items()):
+                if key == "source_url" and item:
+                    value[key] = url
+                elif key == "page_number" and item is not None:
+                    value[key] = 1
+                else:
+                    bind_docx_citations(item)
+        elif isinstance(value, list):
+            for item in value:
+                bind_docx_citations(item)
+
+    bind_docx_citations(record)
+    monkeypatch.setattr(validator_module, "load_cells_for_document", lambda *args, **kwargs: [])
+    ok_staging, errors_staging, warnings_staging = validator_module.validate_record(
+        record, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_staging is True, errors_staging
+    assert any("no cell for table_id" in warning for warning in warnings_staging)
+    ok_strict, errors_strict, _ = validator_module.validate_record(
+        record, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
+    )
+    assert ok_strict is False
+    assert any("no cell for table_id" in error for error in errors_strict)

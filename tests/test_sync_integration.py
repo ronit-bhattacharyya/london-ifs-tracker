@@ -62,14 +62,21 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
             if not pot.get("lat") and not pot.get("lon"):
                 label += f" fixture row {index + 1}"
-            citation.update(source_url=url, page_number="synthetic-pots", table_id="synthetic-pots", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
+            citation.update(source_url=url, page_number=f"page-{code}", table_id="synthetic-pots-table", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
             pot["source_table_type"] = {
                 "unallocated": "remaining_balance", "allocated_unspent": "remaining_balance",
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
                 "unverified": "gross_allocation",
             }[pot["status"]]
             rows.append(f"<tr><td>{html.escape(label)}</td><td>£{float(pot['amount_gbp']):,.2f}</td></tr>")
-        content = ("<html><body><table id='synthetic-pots'><tr><th>Project</th><th>Amount</th></tr>" + "".join(rows) + "</table></body></html>").encode()
+        content = (
+            f"<html><body><section id='page-{code}'>"
+            f"<h1>Infrastructure Funding Statement</h1>"
+            f"<p>Synthetic integration source for {html.escape(record['lpa_name'])}.</p>"
+            "<table id='synthetic-pots-table'><tr><th>Project</th><th>Amount</th></tr>"
+            + "".join(rows)
+            + "</table></section></body></html>"
+        ).encode()
         doc = raw_dir / code / "synthetic.html"
         doc.parent.mkdir()
         doc.write_bytes(content)

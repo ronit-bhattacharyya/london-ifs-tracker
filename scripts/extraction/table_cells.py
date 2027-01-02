@@ -67,7 +67,10 @@ class TableCell:
     ambient_context: str = ""
 
 
-def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow_any_decimal: bool = False) -> Decimal | None:
+def parse_cell_amount(
+    raw_text: str, *, decimal_places: int | None = None, allow_any_decimal: bool = False,
+    allow_unit_suffix: bool = False,
+) -> Decimal | None:
     cleaned = " ".join(str(raw_text or "").split())
     if cleaned.lower() == "nil":
         return Decimal(0)
@@ -81,6 +84,9 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow
         negative, norm = True, stripped[1:].strip()
     else:
         norm = stripped
+    # The scale is resolved separately from the column header or table context.
+    if allow_unit_suffix:
+        norm = re.sub(r"\s*(?:mn|m|millions?)$", "", norm, flags=re.I)
     if allow_any_decimal:
         pat = rf"{_NUM_INT_RE}(?:\.\d+)?"
     else:
@@ -92,13 +98,29 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, 
     context = global_ctx + " " + unit_context
     page_scale_conflict = _CURRENCY_RE.search(conflict_context) and _THOUSANDS_RE.search(conflict_context) and _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(hdr + " " + context)
     header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
+    header_millions_conflict = (
+        _CURRENCY_RE.search(hdr) and not _MILLIONS_RE.search(hdr)
+        and _MILLIONS_RE.search(context + " " + conflict_context)
+    )
     mixed_unit_context = _MIXED_UNIT_RE.search(context + " " + conflict_context) and (_CURRENCY_RE.search(context + " " + conflict_context) or _THOUSANDS_RE.search(context + " " + conflict_context))
-    conflicting_units = page_scale_conflict or header_scale_conflict or mixed_unit_context
+    conflicting_units = page_scale_conflict or header_scale_conflict or header_millions_conflict or mixed_unit_context
+    explicit_millions = bool(_MILLIONS_RE.search(hdr))
+    contextual_millions = bool(_MILLIONS_RE.search(context)) and not _CURRENCY_RE.search(hdr)
+    raw_millions = bool(
+        re.search(r"\s*(?:mn|m|millions?)\s*$", raw, re.I) and _MILLIONS_RE.search(raw)
+    )
+    unit_text = hdr + " " + context + " " + conflict_context
+    mixed_magnitude = bool(_THOUSANDS_RE.search(unit_text) and _MILLIONS_RE.search(unit_text))
     if (_NONMONEY_HDR_RE.search(hdr) or _NONMONEY_ROW_RE.search(row_label) or _PERCENT_ROW_RE.search(row_label)
-            or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
-            or _BILLIONS_RE.search(hdr + " " + context + " " + conflict_context) or conflicting_units):
+            or _BILLIONS_RE.search(unit_text) or conflicting_units or mixed_magnitude):
         return None
-    return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
+    if explicit_millions or contextual_millions or raw_millions:
+        return 1_000_000.0 if _MONEY_HDR_RE.search(hdr) or _CURRENCY_RE.search(hdr) or _CURRENCY_RE.search(raw) else None
+    if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context):
+        return 1000.0
+    if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context):
+        return 1.0
+    return None
 
 
 def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
@@ -108,22 +130,45 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
     if not rows or any(len(r) != len(rows[0]) for r in rows[1:]) or any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows[2:]):
         return []
     rows, boxes = list(rows), list(bboxes or [])
-    headers = [" ".join(c.split()) for c in rows[0]]
-    section_label = ""
-    if len(rows) > 1 and rows[1] and rows[1][0].strip() and _norm_text(rows[1][0]) != _norm_text(headers[0]) and not any(c.strip() for c in rows[1][1:]):
-        first_section_row = rows.pop(1)[0]
-        if _UNIT_ROW_RE.search(first_section_row) and not _UNIT_QUALIFIER_RE.search(first_section_row):
-            global_unit_context += " " + first_section_row
+    header_rows = [[" ".join(c.split()) for c in rows[0]]]
+    section_labels: list[str] = []
+    first_data_row = 1
+    while first_data_row < len(rows):
+        row = rows[first_data_row]
+        has_data_value = any(
+            parse_cell_amount(c, allow_unit_suffix=True) is not None
+            or parse_cell_amount(c, decimal_places=3, allow_unit_suffix=True) is not None
+            or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"}
+            for c in row[1:]
+        )
+        if has_data_value:
+            break
+        if row[0].strip() and not any(c.strip() for c in row[1:]):
+            section_text = " ".join(row[0].split())
+            if _UNIT_ROW_RE.search(section_text) and not _UNIT_QUALIFIER_RE.search(section_text):
+                global_unit_context += " " + section_text
+            else:
+                section_labels.append(section_text)
         else:
-            section_label = " ".join(first_section_row.split())
-        if boxes and len(boxes) > 1:
-            boxes.pop(1)
-    elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
+            header_rows.append([" ".join(c.split()) for c in row])
+        first_data_row += 1
+    if first_data_row >= len(rows):
         return []
+    headers = []
+    for col_idx in range(len(rows[0])):
+        parts: list[str] = []
+        for header_row in header_rows:
+            value = header_row[col_idx]
+            if value and _norm_text(value) not in {_norm_text(p) for p in parts}:
+                parts.append(value)
+        headers.append(" ".join(parts))
+    rows = rows[first_data_row:]
+    boxes = boxes[first_data_row:] if boxes else []
+    section_label = " ".join(section_labels)
     table_context = " ".join(filter(None, (table_context, section_label)))
     stream_context = " ".join(filter(None, (stream_context if stream_context is not None else table_context, section_label)))
     cells: list[TableCell] = []
-    for r_idx, row in enumerate(rows[1:], start=1):
+    for r_idx, row in enumerate(rows, start=1):
         first = " ".join(row[0].split()) if row else ""
         if not first:
             return []
@@ -131,7 +176,8 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             cell_context = table_context
             row_label = first
-            box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
+            box_idx = r_idx - 1
+            box = boxes[box_idx][c_idx] if boxes and box_idx < len(boxes) and c_idx < len(boxes[box_idx]) else None
             cells.append(TableCell(
                 page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box,
                 _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label),
@@ -544,7 +590,11 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
         return False, cell, conflict
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):
         return False, cell, f"raw_cell_text mismatch: expected {raw_cell_text!r}, got {cell.raw_cell_text!r}"
-    parsed = parse_cell_amount(cell.raw_cell_text, allow_any_decimal=cell.unit_scale == 1000)
+    parsed = parse_cell_amount(
+        cell.raw_cell_text,
+        allow_any_decimal=cell.unit_scale == 1000,
+        allow_unit_suffix=cell.unit_scale == 1_000_000,
+    )
     if parsed is None or cell.unit_scale is None:
         return False, None, f"no exact numeric cell matched row_label='{row_label}'"
     drift = abs(parsed * Decimal(str(cell.unit_scale)) - Decimal(str(amount_gbp)))

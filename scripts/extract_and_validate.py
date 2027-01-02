@@ -738,9 +738,13 @@ def validate_record(
         else:
             warnings.append(msg)
 
-    def emit_cell_audit(msg: str) -> None:
-        # Explicit structured cell claims must never pass when the source contradicts them.
-        errors.append(msg)
+    def emit_cell_audit(msg: str, *, contradiction: bool = False) -> None:
+        # Unsupported or ambiguous extraction is an audit finding. A concrete
+        # contradiction in a cell claim remains a hard failure in every mode.
+        if contradiction:
+            errors.append(msg)
+        else:
+            emit_raw_audit(msg)
 
     def block_or_quarantine(msg: str) -> None:
         if (data.get("reconciliation_checks") or {}).get("needs_human_review"):
@@ -1278,6 +1282,7 @@ def validate_record(
                     bundle_labels = {m.group(2): m.group(1) for m in re.finditer(r"<!--\s*PAGE:\s*([^\s()]+)\s*\((https?://[^)]+)\)\s*-->", extracted_pages.get("html", ""), re.IGNORECASE)}
                     for page_url, html in bundled_pages.items():
                         text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
+                        # Each value is one canonical page fragment, not the full bundle.
                         b_map: dict[int | str, str] = {"all": text, "html": html}
                         if (label := bundle_labels.get(page_url, "")) and label not in {"all", "html", "__had_anchors__"}:
                             b_map[label] = text
@@ -1421,9 +1426,64 @@ def validate_record(
                 operands, stated_result = formula
                 if abs(stated_result - float(amt)) > 1.0:
                     emit_raw_audit(f"[H1.2] {path}: derivation_note result (£{stated_result:,.2f}) does not match amount_gbp (£{float(amt):,.2f})")
-                for operand in operands:
-                    if not _amount_appears_on_page(operand, page_text):
-                        emit_raw_audit(f"[H1.2] {path}: derivation component (£{operand:,.2f}) not found on cited page {pnum}")
+                doc_path = raw_paths_by_url.get(_source_url_key(src_url))
+                if doc_path is None:
+                    emit_raw_audit(f"[H1.2] {path}: derived components require verified local source bytes")
+                else:
+                    if ft == "html" and str(pnum).strip() == bundle_labels_by_url.get(_source_url_key(src_url), ""):
+                        component_pages: set[int | str] = {"all"}
+                        component_cache_key = (doc_path, "all", _source_url_key(src_url))
+                    elif ft == "html":
+                        component_pages = {pnum}
+                        component_cache_key = (doc_path, str(pnum), _source_url_key(src_url))
+                    else:
+                        component_pages = set(_parse_cited_page_numbers(pnum))
+                        component_cache_key = (doc_path, str(pnum), _source_url_key(src_url))
+                    if component_cache_key not in cells_cache:
+                        cells_cache[component_cache_key] = (
+                            _tc.extract_html_table_cells(page_map["html"], "all" if component_pages == {"all"} else pnum)
+                            if ft == "html"
+                            else load_cells_for_document(doc_path, ft, pages=_parse_cited_page_numbers(pnum))
+                        )
+                    source_cells = cells_cache[component_cache_key]
+                    note = str(obj.get("derivation_note") or "")
+                    allowed_component_streams = {expected_stream} if expected_stream else set()
+                    if re.search(r"\b(?:ncil|neighbourhood\s+cil)\b", note, re.I):
+                        allowed_component_streams.add("Neighbourhood_CIL")
+                    if not source_cells:
+                        emit_raw_audit(f"[H1.2] {path}: derived components have no page-bound table-cell evidence")
+                    else:
+                        for operand in operands:
+                            bound_cells = []
+                            for cell in source_cells:
+                                if cell.page_number not in component_pages:
+                                    continue
+                                parsed_cell = _tc.parse_cell_amount(
+                                    cell.raw_cell_text,
+                                    allow_any_decimal=cell.unit_scale == 1000,
+                                    allow_unit_suffix=cell.unit_scale == 1_000_000,
+                                )
+                                if parsed_cell is None or cell.unit_scale is None:
+                                    continue
+                                if abs(parsed_cell * Decimal(str(cell.unit_scale)) - Decimal(str(operand))) > Decimal("0.01"):
+                                    continue
+                                cell_stream_text = f"{cell.row_label} {cell.col_header}"
+                                cell_streams = set()
+                                if re.search(r"\bmayoral(?:\s+cil)?\b|\bmcil\d?\b", cell_stream_text, re.I):
+                                    cell_streams.add("Mayoral_CIL")
+                                if re.search(r"\bborough\s+cil\b", cell_stream_text, re.I):
+                                    cell_streams.add("Borough_CIL")
+                                if re.search(r"\b(?:ncil|neighbourhood\s+cil)\b", cell_stream_text, re.I):
+                                    cell_streams.add("Neighbourhood_CIL")
+                                if re.search(r"\bs\s*106\b", cell_stream_text, re.I):
+                                    cell_streams.add("S106")
+                                if cell_streams and cell_streams.intersection(allowed_component_streams):
+                                    bound_cells.append(cell)
+                            if len(bound_cells) != 1:
+                                state = "ambiguous" if bound_cells else "missing"
+                                emit_raw_audit(
+                                    f"[H1.2] {path}: derived component (£{operand:,.2f}) has {state} cell-level funding-stream binding on cited page {pnum}"
+                                )
             elif not has_complete_cell_evidence and not amount_found_on_page and not prose_only_strategic_remainder:
                 emit_raw_audit(
                     f"[H1.2] {path}: non-derived amount_gbp (£{float(amt):,.2f}) not found verbatim on cited page {pnum}"
@@ -1466,7 +1526,10 @@ def validate_record(
                     expected_measure=expected_measure,
                 )
                 if not ok_cell:
-                    emit_cell_audit(f"[H1.2] {path}: {cell_msg}")
+                    hard_conflict = cell_msg.startswith((
+                        "column header ", "raw_cell_text mismatch:", "cell mismatch",
+                    ))
+                    emit_cell_audit(f"[H1.2] {path}: {cell_msg}", contradiction=hard_conflict)
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():

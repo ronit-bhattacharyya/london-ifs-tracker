@@ -9,10 +9,9 @@
     {
       "url": "https://www.cityoflondon.gov.uk/assets/Services-Environment/infrastructure-funding-statement-2025-26.pdf",
       "file_type": "pdf",
-      "sha256": "ffecbd62a302acc13ec3a689aa7b411dc3af739f43cd58f154073a7bab274d31",
+      "sha256": "seedfixture0003city202526",
       "local_path": "raw/E09000001/ifs_2025_26.pdf",
-      "doc_role": "main_ifs",
-      "reporting_year": "2025/26"
+      "doc_role": "main_ifs"
     }
   ],
   "cil_schedule_2_para_1": {

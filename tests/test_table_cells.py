@@ -127,6 +127,16 @@ def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
         "million",
     )
     assert million_anchor[1].unit_scale is None
+    explicit_million_anchor = table_cells.extract_html_table_cells(
+        "<table id='explicit-million'><tr><th>Project</th><th>Amount (£m)</th></tr>"
+        "<tr><td>Cycleway</td><td>2.99</td></tr></table>",
+        "explicit-million",
+    )
+    assert explicit_million_anchor[1].unit_scale == 1_000_000
+    assert table_cells.verify_cell_citation(
+        2_990_000, "Cycleway", explicit_million_anchor,
+        col_header="Amount (£m)", table_id="explicit-million",
+    )[0]
 
     nested = table_cells.extract_html_table_cells(
         "<table id='outer'><tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>"
@@ -214,6 +224,24 @@ def test_table_units_and_layouts_fail_closed() -> None:
     for rows, label, amount in section_cases:
         cells = table_cells._grid_to_cells(rows, "all", "first")
         assert table_cells.verify_cell_citation(amount, label, cells, col_header=rows[0][1], table_id="first")[0]
+
+    wrapped_header = table_cells._grid_to_cells(
+        [["Project", "Funding"], ["", "Amount (£m)"], ["Cycleway", "2.99"]],
+        "all", "wrapped-header",
+    )
+    assert wrapped_header[1].col_header == "Funding Amount (£m)"
+    assert table_cells.verify_cell_citation(
+        2_990_000, "Cycleway", wrapped_header,
+        col_header="Funding Amount (£m)", table_id="wrapped-header",
+    )[0]
+    nested_header = table_cells._grid_to_cells(
+        [["Project", "CIL", "CIL"], ["", "Borough CIL (£)", "Mayoral CIL (£)"], ["Receipts", "250", "700"]],
+        "all", "nested-header",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Receipts", nested_header, col_header="CIL Borough CIL (£)", table_id="nested-header",
+        expected_funding_stream="Borough_CIL",
+    )[0]
 
     assert not table_cells._grid_to_cells(
         [["Row", "Amount"], ["Amounts £000s", ""], ["Amounts £m", ""], ["Cycleway", "250"]], 1, "sections"
@@ -532,9 +560,19 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert not table_cells.verify_cell_citation(
         250, "Cycleway", merged_caption, col_header="Amount (£)", table_id="merged_caption"
     )[0]
-    assert not table_cells.verify_cell_citation(
-        2990000, "Cycleway", table_cells._grid_to_cells([["Row", "Amount (£m)"], ["Cycleway", "2.99"]], "all", "m"),
-        col_header="Amount (£m)", table_id="m",
+    million_cells = table_cells._grid_to_cells(
+        [["Row", "Amount (£m)"], ["Cycleway", "2.99"]], "all", "m"
+    )
+    assert million_cells[1].unit_scale == 1_000_000
+    assert table_cells.verify_cell_citation(
+        2_990_000, "Cycleway", million_cells, col_header="Amount (£m)", table_id="m"
+    )[0]
+    suffix_million_cells = table_cells._grid_to_cells(
+        [["Row", "Amount"], ["Cycleway", "£2.99m"]], "all", "suffix_million"
+    )
+    assert suffix_million_cells[1].unit_scale == 1_000_000
+    assert table_cells.verify_cell_citation(
+        2_990_000, "Cycleway", suffix_million_cells, col_header="Amount", table_id="suffix_million"
     )[0]
     assert table_cells._grid_to_cells(
         [["Row", "Number of dwellings"], ["Cycleway", "250"]], "all", "u", global_unit_context="CIL funding (£)"
@@ -564,10 +602,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells._grid_to_cells(
         [["Row", "Amount (£1,000s)"], ["Cycleway", "250"]], "all", "header_1000s"
     )[1].unit_scale == 1000
-    assert table_cells._grid_to_cells(
+    million_context = table_cells._grid_to_cells(
         [["Row", "Amount"], ["Cycleway", "2"]], "all", "header_1m",
         global_unit_context="Amounts in £1,000,000",
-    )[1].unit_scale is None
+    )
+    assert million_context[1].unit_scale == 1_000_000
+    assert table_cells.verify_cell_citation(
+        2_000_000, "Cycleway", million_context, col_header="Amount", table_id="header_1m"
+    )[0]
     assert table_cells._THOUSANDS_RE.search("Amounts in £1,000,000") is None
     assert table_cells._MILLIONS_RE.search("Amounts in £1,000,000") is not None
     assert table_cells._THOUSANDS_RE.search("Amount (£000,000)") is None
@@ -758,6 +800,12 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
         tmp_path / "table_cells_million_context.pdf", "Amount (GBP)", "250", "Amounts in GBP millions"
     )
     assert next(cell for cell in million_context if cell.col_index == 1).unit_scale is None
+    million_header = _write_pdf_table_fixture(
+        tmp_path / "table_cells_million_header.pdf", "Amount (GBP m)", "2.99", "Financial report"
+    )
+    assert table_cells.verify_cell_citation(
+        2_990_000, "Cycleway", million_header, col_header="Amount (GBP m)", table_id="pdf_p1_t1"
+    )[0]
     unrelated = _write_pdf_table_fixture(
         tmp_path / "table_cells_unrelated_text.pdf", "Amount", "GBP 250", "Financial report",
         unrelated_text="Amounts in GBP thousands",
