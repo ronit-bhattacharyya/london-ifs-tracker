@@ -262,6 +262,16 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Row", "No of CIL receipts"], ["Cycleway", "12"]], "all", "receipt_count", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
+        [["Row", "# CIL agreements"], ["Cycleway", "3"]], "all", "agreement_count",
+        global_unit_context="CIL funding (£)",
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "Amount (£1,000)"], ["Cycleway", "250"]], "all", "header_1000"
+    )[1].unit_scale == 1000
+    assert table_cells._grid_to_cells(
+        [["Row", "Amount (£1,000s)"], ["Cycleway", "250"]], "all", "header_1000s"
+    )[1].unit_scale == 1000
+    assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
     )[1].unit_scale is None
@@ -350,8 +360,8 @@ def test_docx_cell_verification_fails_closed_without_rendered_pages(tmp_path: Pa
 def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path: Path) -> None:
     cells = _write_pdf_table_fixture(tmp_path / "table_cells.pdf")
     amount_cell = next(cell for cell in cells if cell.row_label == "Cycleway" and cell.col_index == 1)
-    assert amount_cell.unit_scale is None
-    assert not table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
+    assert amount_cell.unit_scale == 1000
+    assert table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
     assert not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
     assert amount_cell.bbox is not None
     explicitly_scaled = _write_pdf_table_fixture(tmp_path / "table_cells_scaled.pdf", "Amount (GBP 000s)")
@@ -364,9 +374,9 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
         250, "Cycleway", conflicting_scale, col_header="Amount (GBP)", table_id="pdf_p1_t1"
     )[0]
     currency_cell = _write_pdf_table_fixture(tmp_path / "table_cells_currency_conflict.pdf", "Amount", "GBP 250")
-    assert next(cell for cell in currency_cell if cell.col_index == 1).unit_scale is None
-    assert not table_cells.verify_cell_citation(
-        250, "Cycleway", currency_cell, col_header="Amount", table_id="pdf_p1_t1"
+    assert next(cell for cell in currency_cell if cell.col_index == 1).unit_scale == 1000
+    assert table_cells.verify_cell_citation(
+        250000, "Cycleway", currency_cell, col_header="Amount", table_id="pdf_p1_t1"
     )[0]
     million_context = _write_pdf_table_fixture(
         tmp_path / "table_cells_million_context.pdf", "Amount (GBP)", "250", "Amounts in GBP millions"

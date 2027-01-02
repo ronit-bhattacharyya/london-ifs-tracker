@@ -8,14 +8,14 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|(?:£|gbp)\s*1\s*,?\s*000(?:['’]?s)?\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|counts?|qty|quantity|applications?|approvals?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -112,12 +112,19 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
             if target is not None and (idx + 1) not in target:
                 continue
             page_context = page.extract_text() or ""
-            for t_idx, tbl in enumerate(page.find_tables()):
+            page_tables = page.find_tables()
+            for t_idx, tbl in enumerate(page_tables):
                 rows = [[str(c or "") for c in r] for r in (tbl.extract() or [])]
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
                 if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
                     continue
-                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes, conflict_unit_context=page_context))
+                out.extend(
+                    _grid_to_cells(
+                        rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes,
+                        unit_context=page_context if len(page_tables) == 1 else "",
+                        conflict_unit_context=page_context,
+                    )
+                )
     return out
 
 
