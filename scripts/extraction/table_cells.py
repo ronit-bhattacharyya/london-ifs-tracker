@@ -6,9 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-NIL_TOKENS = frozenset({"", "-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "nil", "none", "n/a"})
+NIL_TOKENS = frozenset({"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "nil"})
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_STOPWORDS = frozenset({"the", "and", "for", "from", "with", "that", "this", "which", "were", "was", "total"})
 
 
 @dataclass(frozen=True)
@@ -24,7 +23,7 @@ class TableCell:
 
 
 def parse_cell_amount(raw_text: str) -> float | None:
-    """Parse a currency cell into float GBP (negatives, brackets, nil dashes, £Xm)."""
+    """Parse an exact currency cell into float GBP; unavailable or rounded values stay unknown."""
     cleaned = re.sub(r"\s+", " ", str(raw_text or "")).strip()
     if cleaned.lower() in NIL_TOKENS:
         return 0.0
@@ -34,16 +33,19 @@ def parse_cell_amount(raw_text: str) -> float | None:
         negative, norm = True, norm[1:-1].strip()
     elif re.match(r"^-\s*\d", norm):
         negative, norm = True, norm[1:].strip()
-    m_scaled = re.fullmatch(r"(\d[\d,.\s]*?)\s*(m|mn|million)", norm, re.IGNORECASE)
-    mult = 1_000_000.0 if m_scaled else 1.0
-    num = m_scaled.group(1).strip() if m_scaled else norm
-    if num.count(".") > 1 and "," not in num:
+    if re.fullmatch(r"\d[\d,.\s]*\s*(?:m|mn|million)", norm, re.IGNORECASE):
+        return None
+    num = norm
+    if "." in num and "," not in num:
         parts = num.split(".")
-        num = "".join(parts[:-1]) + "." + parts[-1]
+        if len(parts) > 2:
+            num = "".join(parts[:-1]) + "." + parts[-1] if len(parts[-1]) == 2 else "".join(parts)
+        elif len(parts[-1]) == 3:
+            num = "".join(parts)
     num = num.replace(",", "").replace(" ", "")
     if not re.fullmatch(r"\d+(?:\.\d+)?", num):
         return None
-    val = float(num) * mult
+    val = float(num)
     return -val if negative else val
 
 
@@ -107,27 +109,30 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
     return out
 
 
-def _token_overlap(query: str, target: str) -> float:
-    tokens = [t for t in re.findall(r"[a-z0-9]{3,}", query.lower()) if t not in _STOPWORDS]
-    return sum(1 for t in tokens if t in target.lower()) / len(tokens) if tokens else 1.0
+def _norm_text(value: str) -> str:
+    return " ".join(value.casefold().split())
 
 
 def verify_cell_citation(
     amount_gbp: float, row_label: str, cells: list[TableCell],
-    *, col_header: str | None = None, table_id: str | None = None, tolerance: float = 1.0,
+    *, col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
 ) -> tuple[bool, TableCell | None, str]:
-    cands = [c for c in cells if (not table_id or c.table_id == table_id) and (not col_header or col_header.lower() in c.col_header.lower())]
+    if not col_header:
+        return False, None, "col_header is required for cell verification"
+    cands = [c for c in cells if (not table_id or c.table_id == table_id) and _norm_text(c.col_header) == _norm_text(col_header)]
+    if raw_cell_text is not None:
+        cands = [c for c in cands if _norm_text(c.raw_cell_text) == _norm_text(raw_cell_text)]
     if not cands:
-        return False, None, f"no cells matched table_id={table_id!r}, col_header={col_header!r}"
+        return False, None, f"no cells matched table_id={table_id!r}, col_header={col_header!r}, raw_cell_text={raw_cell_text!r}"
     best: tuple[float, TableCell] | None = None
     for cell in cands:
-        if _token_overlap(row_label, cell.row_label) < 0.6:
+        if _norm_text(row_label) != _norm_text(cell.row_label):
             continue
         parsed = parse_cell_amount(cell.raw_cell_text)
         if parsed is None:
             continue
         drift = abs(parsed - amount_gbp)
-        if drift <= tolerance:
+        if drift == 0:
             return True, cell, "matched"
         if best is None or drift < best[0]:
             best = (drift, cell)
