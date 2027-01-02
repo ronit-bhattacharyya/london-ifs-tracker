@@ -9,6 +9,7 @@ class Element {
   set innerHTML(value) { this.html = value; this.children = []; }
   get innerHTML() { return this.html + this.children.map(child => child.innerHTML).join(''); }
   appendChild(child) { this.children.push(child); }
+  replaceChildren(...nodes) { this.html = ''; this.children = nodes; }
   addEventListener(type, fn) { (this.events[type] ||= []).push(fn); }
   dispatch(type) { return Promise.all((this.events[type] || []).map(fn => fn({target:this, preventDefault(){}}))); }
   querySelector() { return new Element(); }

@@ -127,7 +127,7 @@
     },
     {
       "id": "L13_hounslow_priority_cycle_lanes",
-      "query": "Priority Cycle Lanes allocated unspent Borough CIL",
+      "query": "Priority Cycle Lanes spent Borough CIL",
       "borough": "Hounslow",
       "funding_stream": "Borough_CIL",
       "status": "spent_in_year",

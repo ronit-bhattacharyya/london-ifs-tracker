@@ -8,6 +8,7 @@ class El {
   set innerHTML(v) { this.html = String(v); this.children = []; this.bySel = {}; }
   get innerHTML() { return this.html + this.children.map((c) => c.innerHTML).join(''); }
   appendChild(c) { this.children.push(c); }
+  replaceChildren(...nodes) { this.html = ''; this.children = nodes; this.bySel = {}; }
   addEventListener(t, fn) { (this.events[t] ||= []).push(fn); }
   dispatch(t) { return Promise.all((this.events[t] || []).map((fn) => fn({ target: this, preventDefault() {} }))); }
   querySelector(sel) {

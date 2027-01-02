@@ -3,35 +3,203 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="color-scheme" content="light dark" />
+  <script id="theme-init">
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
   <title>London IFS Tracker — Searchable Developer Funding Records</title>
   <style>
     :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #475569;
-      --subtle: #64748b;
-      --brand: #1d4ed8;
-      --brand-hover: #1e40af;
-      --brand-soft: #eff6ff;
-      --emerald-bg: #d1fae5;
-      --emerald-text: #065f46;
-      --amber-bg: #fffbeb;
-      --amber-border: #fcd34d;
-      --amber-text: #78350f;
-      --red-bg: #fef2f2;
-      --red-border: #fecaca;
-      --red-text: #991b1b;
-      --indigo-bg: #e0e7ff;
-      --indigo-text: #3730a3;
-      --slate-bg: #f1f5f9;
-      --slate-text: #334155;
+      color-scheme: light dark;
+      --bg-light: #f8fafc;
+      --bg-dark: #0b1120;
+      --surface-light: #ffffff;
+      --surface-dark: #111827;
+      --surface-alt-light: #f8fafc;
+      --surface-alt-dark: #1e293b;
+      --border-light: #e2e8f0;
+      --border-dark: #334155;
+      --input-border-light: #cbd5e1;
+      --input-border-dark: #475569;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #cbd5e1;
+      --subtle-light: #64748b;
+      --subtle-dark: #94a3b8;
+      --brand-light: #1d4ed8;
+      --brand-dark: #60a5fa;
+      --brand-hover-light: #1e40af;
+      --brand-hover-dark: #93c5fd;
+      --brand-btn-text-light: #ffffff;
+      --brand-btn-text-dark: #0f172a;
+      --brand-soft-light: #eff6ff;
+      --brand-soft-dark: #172554;
+      --brand-border-light: #bfdbfe;
+      --brand-border-dark: #1d4ed8;
+      --brand-soft-text-light: #1e3a8a;
+      --brand-soft-text-dark: #dbeafe;
+      --emerald-bg-light: #d1fae5;
+      --emerald-bg-dark: #064e3b;
+      --emerald-text-light: #065f46;
+      --emerald-text-dark: #a7f3d0;
+      --amber-bg-light: #fffbeb;
+      --amber-bg-dark: #451a03;
+      --amber-pill-bg-light: #fef3c7;
+      --amber-pill-bg-dark: #78350f;
+      --amber-border-light: #fcd34d;
+      --amber-border-dark: #b45309;
+      --amber-text-light: #78350f;
+      --amber-text-dark: #fde68a;
+      --red-bg-light: #fef2f2;
+      --red-bg-dark: #450a0a;
+      --red-pill-bg-light: #fee2e2;
+      --red-pill-bg-dark: #7f1d1d;
+      --red-border-light: #fecaca;
+      --red-border-dark: #b91c1c;
+      --red-text-light: #991b1b;
+      --red-text-dark: #fecaca;
+      --indigo-bg-light: #e0e7ff;
+      --indigo-bg-dark: #1e1b4b;
+      --indigo-text-light: #3730a3;
+      --indigo-text-dark: #c7d2fe;
+      --slate-bg-light: #f1f5f9;
+      --slate-bg-dark: #1e293b;
+      --slate-text-light: #334155;
+      --slate-text-dark: #e2e8f0;
+      --scrollbar-track-light: #f1f5f9;
+      --scrollbar-track-dark: #0f172a;
+      --scrollbar-thumb-light: #94a3b8;
+      --scrollbar-thumb-dark: #64748b;
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --input-border: var(--input-border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --subtle: var(--subtle-light);
+      --brand: var(--brand-light);
+      --brand-hover: var(--brand-hover-light);
+      --brand-btn-text: var(--brand-btn-text-light);
+      --brand-soft: var(--brand-soft-light);
+      --brand-border: var(--brand-border-light);
+      --brand-soft-text: var(--brand-soft-text-light);
+      --emerald-bg: var(--emerald-bg-light);
+      --emerald-text: var(--emerald-text-light);
+      --amber-bg: var(--amber-bg-light);
+      --amber-pill-bg: var(--amber-pill-bg-light);
+      --amber-border: var(--amber-border-light);
+      --amber-text: var(--amber-text-light);
+      --red-bg: var(--red-bg-light);
+      --red-pill-bg: var(--red-pill-bg-light);
+      --red-border: var(--red-border-light);
+      --red-text: var(--red-text-light);
+      --indigo-bg: var(--indigo-bg-light);
+      --indigo-text: var(--indigo-text-light);
+      --slate-bg: var(--slate-bg-light);
+      --slate-text: var(--slate-text-light);
+      --scrollbar-track: var(--scrollbar-track-light);
+      --scrollbar-thumb: var(--scrollbar-thumb-light);
       --radius: 14px;
-      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      accent-color: var(--brand);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-alt: var(--surface-alt-dark);
+        --border: var(--border-dark);
+        --input-border: var(--input-border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --subtle: var(--subtle-dark);
+        --brand: var(--brand-dark);
+        --brand-hover: var(--brand-hover-dark);
+        --brand-btn-text: var(--brand-btn-text-dark);
+        --brand-soft: var(--brand-soft-dark);
+        --brand-border: var(--brand-border-dark);
+        --brand-soft-text: var(--brand-soft-text-dark);
+        --emerald-bg: var(--emerald-bg-dark);
+        --emerald-text: var(--emerald-text-dark);
+        --amber-bg: var(--amber-bg-dark);
+        --amber-pill-bg: var(--amber-pill-bg-dark);
+        --amber-border: var(--amber-border-dark);
+        --amber-text: var(--amber-text-dark);
+        --red-bg: var(--red-bg-dark);
+        --red-pill-bg: var(--red-pill-bg-dark);
+        --red-border: var(--red-border-dark);
+        --red-text: var(--red-text-dark);
+        --indigo-bg: var(--indigo-bg-dark);
+        --indigo-text: var(--indigo-text-dark);
+        --slate-bg: var(--slate-bg-dark);
+        --slate-text: var(--slate-text-dark);
+        --scrollbar-track: var(--scrollbar-track-dark);
+        --scrollbar-thumb: var(--scrollbar-thumb-dark);
+        --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      }
+    }
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --input-border: light-dark(var(--input-border-light), var(--input-border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --subtle: light-dark(var(--subtle-light), var(--subtle-dark));
+        --brand: light-dark(var(--brand-light), var(--brand-dark));
+        --brand-hover: light-dark(var(--brand-hover-light), var(--brand-hover-dark));
+        --brand-btn-text: light-dark(var(--brand-btn-text-light), var(--brand-btn-text-dark));
+        --brand-soft: light-dark(var(--brand-soft-light), var(--brand-soft-dark));
+        --brand-border: light-dark(var(--brand-border-light), var(--brand-border-dark));
+        --brand-soft-text: light-dark(var(--brand-soft-text-light), var(--brand-soft-text-dark));
+        --emerald-bg: light-dark(var(--emerald-bg-light), var(--emerald-bg-dark));
+        --emerald-text: light-dark(var(--emerald-text-light), var(--emerald-text-dark));
+        --amber-bg: light-dark(var(--amber-bg-light), var(--amber-bg-dark));
+        --amber-pill-bg: light-dark(var(--amber-pill-bg-light), var(--amber-pill-bg-dark));
+        --amber-border: light-dark(var(--amber-border-light), var(--amber-border-dark));
+        --amber-text: light-dark(var(--amber-text-light), var(--amber-text-dark));
+        --red-bg: light-dark(var(--red-bg-light), var(--red-bg-dark));
+        --red-pill-bg: light-dark(var(--red-pill-bg-light), var(--red-pill-bg-dark));
+        --red-border: light-dark(var(--red-border-light), var(--red-border-dark));
+        --red-text: light-dark(var(--red-text-light), var(--red-text-dark));
+        --indigo-bg: light-dark(var(--indigo-bg-light), var(--indigo-bg-dark));
+        --indigo-text: light-dark(var(--indigo-text-light), var(--indigo-text-dark));
+        --slate-bg: light-dark(var(--slate-bg-light), var(--slate-bg-dark));
+        --slate-text: light-dark(var(--slate-text-light), var(--slate-text-dark));
+        --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
+        --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+      }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
     }
     * { box-sizing: border-box; }
     body {
@@ -64,13 +232,29 @@
       display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
       padding: 3px 8px; border-radius: 999px; background: var(--slate-bg); color: var(--slate-text);
     }
+    .header-aside {
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    }
+    .theme-toggle {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .theme-toggle .icon-to-light { display: none; }
+    .theme-toggle .icon-to-dark { display: inline-flex; align-items: center; gap: 5px; }
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-toggle .icon-to-dark { display: none; }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-toggle .icon-to-light { display: inline-flex; align-items: center; gap: 5px; }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .icon-to-dark { display: none; }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .icon-to-light { display: inline-flex; align-items: center; gap: 5px; }
     .pill.green { background: var(--emerald-bg); color: var(--emerald-text); }
-    .pill.amber { background: #fef3c7; color: #92400e; }
+    .pill.amber { background: var(--amber-pill-bg); color: var(--amber-text); }
     .pill.indigo { background: var(--indigo-bg); color: var(--indigo-text); }
-    .pill.red { background: #fee2e2; color: var(--red-text); }
+    .pill.red { background: var(--red-pill-bg); color: var(--red-text); }
     .hero-card {
       margin-top: 18px; background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow);
+      content-visibility: auto;
+      contain-intrinsic-size: auto none auto 320px;
     }
     .hero-card h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.015em; }
     .hero-lead { margin: 0; font-size: 14px; color: var(--muted); max-width: 78ch; }
@@ -91,7 +275,7 @@
     .legal-item strong { display: block; color: var(--text); font-size: 13px; margin-bottom: 3px; }
     .notice-bar {
       margin-top: 14px; padding: 11px 14px; border-radius: 10px; font-size: 12.5px;
-      background: var(--brand-soft); border: 1px solid #bfdbfe; color: #1e3a8a;
+      background: var(--brand-soft); border: 1px solid var(--brand-border); color: var(--brand-soft-text);
     }
     .notice-bar a { color: var(--brand); font-weight: 600; }
     footer.site-footer {
@@ -108,12 +292,21 @@
       background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 14px;
       font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer;
     }
-    .tab-btn:focus-visible, .btn:focus-visible, .chip:focus-visible {
+    .tab-btn:focus-visible, .btn:focus-visible, .chip:focus-visible, .toggletip-btn:focus-visible, .table-wrap:focus-visible {
       outline: 2px solid var(--brand); outline-offset: 2px;
     }
     .tab-btn.active { color: var(--brand); border-bottom-color: var(--brand); }
     .panel { display: none; margin-top: 20px; }
     .panel.active { display: block; }
+    @supports (content-visibility: hidden) {
+      .panel:not(.active):not(#tab-map) {
+        display: block;
+        content-visibility: hidden;
+        height: 0;
+        overflow: hidden;
+        margin-top: 0;
+      }
+    }
     .card {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 20px; box-shadow: var(--shadow);
@@ -133,21 +326,35 @@
       .tab-btn { padding: 10px 8px; font-size: 13px; text-align: center; }
     }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
-    select, input[type="text"] {
-      width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; padding: 9px 12px;
-      font-size: 14px; background: #fff; color: var(--text);
+    select, input[type="text"], textarea {
+      width: 100%; border: 1px solid var(--input-border); border-radius: 9px; padding: 9px 12px;
+      font-size: 14px; background: var(--surface); color: var(--text);
     }
-    select:focus, input[type="text"]:focus { outline: 2px solid #93c5fd; border-color: var(--brand); }
+    select:focus, input[type="text"]:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+    .error-msg {
+      display: none;
+      color: var(--red-text);
+      font-size: 12px;
+      font-weight: 500;
+      margin-top: 6px;
+    }
+    :is(input, select, textarea):is(:user-invalid, .user-invalid-fallback) {
+      border-color: var(--red-text);
+      background-color: var(--red-bg);
+    }
+    .field:has(:is(input, select, textarea):is(:user-invalid, .user-invalid-fallback)) .error-msg {
+      display: block;
+    }
     .query-row { display: flex; gap: 8px; }
     .btn {
-      background: var(--brand); color: #fff; border: none; border-radius: 9px; padding: 9px 18px;
+      background: var(--brand); color: var(--brand-btn-text); border: none; border-radius: 9px; padding: 9px 18px;
       font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .btn:hover { background: var(--brand-hover); }
     .btn:disabled { opacity: 0.6; cursor: wait; }
     .btn-sm { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
     .btn-outline {
-      background: #fff; color: var(--text); border: 1px solid #cbd5e1;
+      background: var(--surface); color: var(--text); border: 1px solid var(--input-border);
     }
     .btn-outline:hover { background: var(--slate-bg); }
     .btn-amber { background: #b45309; color: #fff; }
@@ -156,25 +363,26 @@
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; font-size: 12px;
     }
     .filters select { width: auto; font-size: 12px; padding: 6px 10px; }
+    .filter-group { display: inline-flex; align-items: center; gap: 4px; }
     .borough-totals { margin-left: auto; color: var(--muted); }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
     .chip {
       background: var(--slate-bg); border: 1px solid var(--border); border-radius: 999px;
       padding: 4px 10px; font-size: 12px; color: var(--slate-text); cursor: pointer;
     }
-    .chip:hover { background: var(--brand-soft); border-color: #bfdbfe; color: var(--brand); }
+    .chip:hover { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); }
     .banner {
       margin-top: 18px; border-radius: var(--radius); padding: 16px 18px;
     }
     .banner.amber { background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); }
     .banner.blue {
-      background: var(--brand-soft); border: 1px solid #bfdbfe; color: #1e3a8a;
+      background: var(--brand-soft); border: 1px solid var(--brand-border); color: var(--brand-soft-text);
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
     }
     .banner h2 { margin: 0 0 4px; font-size: 15px; }
     .banner p { margin: 0; font-size: 13px; }
     pre.foi {
-      margin-top: 12px; background: #fff; border: 1px solid var(--amber-border); border-radius: 10px;
+      margin-top: 12px; background: var(--surface); border: 1px solid var(--amber-border); border-radius: 10px;
       padding: 14px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
       white-space: pre-wrap; color: var(--text);
     }
@@ -186,52 +394,266 @@
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 18px 20px; margin-bottom: 12px; box-shadow: var(--shadow);
     }
+    .result-card:nth-child(n+4) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto none auto 220px;
+    }
     .result-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
     .result-title { margin: 8px 0 4px; font-size: 17px; }
     .result-desc { margin: 0; font-size: 14px; color: var(--slate-text); }
     .amount-box { text-align: right; min-width: 130px; }
-    .amount { font-size: 23px; font-weight: 800; color: var(--brand-hover); }
+    .amount { font-size: 23px; font-weight: 800; color: var(--brand); }
     .ref { font-size: 11px; color: var(--subtle); }
     .hotspot {
       margin-top: 12px; font-size: 12px; background: var(--red-bg); border: 1px solid var(--red-border);
       color: var(--red-text); padding: 8px 12px; border-radius: 9px;
     }
     .citation {
-      margin-top: 12px; padding-top: 10px; border-top: 1px solid #f1f5f9;
+      margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
       display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
       font-size: 12px; color: var(--subtle);
     }
     .citation a { color: var(--brand); font-weight: 600; text-decoration: none; white-space: nowrap; }
     .citation a:hover { text-decoration: underline; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--subtle); background: #f8fafc; }
+    .table-wrap {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(600px, 75vh);
+      container-type: inline-size;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13px;
+      min-inline-size: 640px;
+    }
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+      background: var(--surface);
+    }
+    thead th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--subtle);
+      background: var(--surface-alt);
+    }
+    thead th:has(> button) { padding: 0; }
+    .sort-btn {
+      width: 100%;
+      min-block-size: 38px;
+      padding: 10px 10px;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-transform: inherit;
+      letter-spacing: inherit;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      text-align: left;
+    }
+    th.num .sort-btn { justify-content: flex-end; text-align: right; }
+    .sort-btn:hover { color: var(--text); }
+    .sort-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+    .sort-icon::after { content: "↕"; opacity: 0.45; font-size: 10px; }
+    th[aria-sort="ascending"] .sort-icon::after { content: "↑"; opacity: 1; color: var(--brand); }
+    th[aria-sort="descending"] .sort-icon::after { content: "↓"; opacity: 1; color: var(--brand); }
+    tbody th[scope="row"] {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: var(--surface);
+      font-weight: 600;
+    }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    tr:hover td { background: #f8fafc; }
-    .table-wrap { overflow-x: auto; }
+    tbody tr:hover th, tbody tr:hover td { background: var(--surface-alt); }
+    tbody tr { view-transition-name: match-element; }
+    .mobile-sort-group { display: none; align-items: center; gap: 6px; }
+    @media (max-width: 660px) {
+      .mobile-sort-group { display: inline-flex; width: 100%; }
+      .mobile-sort-group select { flex: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
+    }
+    @container (width < 620px) {
+      table { min-inline-size: 0; }
+      table, thead, tbody, tr, th, td { display: block; }
+      thead { display: none; }
+      tbody tr {
+        margin: 10px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--surface);
+      }
+      tbody th[scope="row"] {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: var(--surface-alt);
+        border-bottom: 1px solid var(--border);
+        padding: 10px 12px;
+      }
+      tbody td {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        text-align: left;
+        padding: 8px 12px;
+      }
+      tbody td.num { text-align: left; }
+      tbody td[data-label]::before {
+        content: attr(data-label) ": ";
+        font-weight: 600;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--subtle);
+      }
+      tbody tr:last-child td:last-child, tbody td:last-child { border-bottom: none; }
+    }
     .empty { text-align: center; padding: 36px 16px; color: var(--subtle); font-size: 14px; }
     .changelog-item {
       border-bottom: 1px solid var(--border); padding: 12px 0; font-size: 13px;
     }
+    .changelog-item:nth-child(n+6) {
+      content-visibility: auto;
+      contain-intrinsic-size: auto none auto 84px;
+    }
     .changelog-item:last-child { border-bottom: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
     .status-note { margin-top: 14px; font-size: 12px; color: var(--subtle); }
-    #mapCanvas { width: 100%; height: 540px; border-radius: 12px; border: 1px solid var(--border); background: #e2e8f0; }
+    #mapCanvas { width: 100%; height: 540px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-alt); }
     .map-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 10px; }
     .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: middle; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(15,23,42,0.2); }
-    .maplibregl-popup-content { max-width: 320px; font-size: 12px; line-height: 1.45; border-radius: 10px; padding: 12px 14px; }
+    .maplibregl-popup-content {
+      max-width: 320px; font-size: 12px; line-height: 1.45; border-radius: 10px; padding: 12px 14px;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    }
+    .toggletip-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      inline-size: 24px; block-size: 24px; min-inline-size: 24px; min-block-size: 24px;
+      border-radius: 999px; border: 1px solid var(--input-border);
+      background: var(--surface-alt); color: var(--muted);
+      font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0;
+    }
+    .toggletip-btn:hover { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
+    .tooltip-popover[popover] {
+      max-inline-size: min(34ch, 90vw);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.45;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+    }
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) { display: none; }
+    }
+    @supports (position-area: block-start) {
+      .tooltip-popover[popover] {
+        inset: auto;
+        margin: 0;
+        margin-block-end: 6px;
+        position-area: block-start;
+        position-try-fallbacks: flip-block, flip-inline;
+      }
+    }
+    dialog#citationDialog {
+      padding: 0;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);
+      width: min(480px, 100vw);
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      margin: 0 0 0 auto;
+      border-radius: 0;
+    }
+    dialog#citationDialog[open] {
+      display: flex;
+      flex-direction: column;
+    }
+    dialog#citationDialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog#citationDialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgb(15 23 42 / 0.55);
+      backdrop-filter: blur(2px);
+    }
+    .dialog-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--surface-alt);
+    }
+    .dialog-header h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+    .dialog-body {
+      padding: 18px 20px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 14px;
+      font-size: 13px;
+    }
+    .citation-quote {
+      margin: 0; padding: 12px 14px; border-inline-start: 3px solid var(--brand);
+      background: var(--surface-alt); border-radius: 0 8px 8px 0;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--text);
+    }
+    .citation-dl {
+      display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 12.5px;
+    }
+    .citation-dl dt { font-weight: 600; color: var(--subtle); }
+    .citation-dl dd { margin: 0; color: var(--text); word-break: break-word; }
+    .dialog-actions {
+      display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+    }
+    @media (max-width: 640px) {
+      .header-aside { align-items: flex-start; width: 100%; }
+      dialog#citationDialog {
+        width: 100vw;
+        height: auto;
+        max-height: 88dvh;
+        margin: auto 0 0 0;
+        border-radius: 16px 16px 0 0;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div>
-        <span class="badge-top">londonifs.org.uk &bull; Scheduled Daily Sync &bull; 2025/26</span>
+        <span class="badge-top">londonifs.org.uk &bull; 2025/26 &bull; Daily sync</span>
         <h1>London IFS Tracker</h1>
-        <p class="subtitle">Search indexed developer-funding records with source citations to council statements. Citations are shown for indexed rows; the tracker does not independently certify every classification.</p>
+        <p class="subtitle">Search London developer-funding records with direct citations to council Infrastructure Funding Statements.</p>
       </div>
-      <div class="health-box" id="healthBox">
-        <div>Loading index status&hellip;</div>
+      <div class="header-aside">
+        <button type="button" id="themeToggle" class="btn btn-sm btn-outline theme-toggle">
+          <span class="icon-to-dark"><span aria-hidden="true">&#9790;</span><span class="visually-hidden">Switch to dark theme</span><span aria-hidden="true">Dark</span></span>
+          <span class="icon-to-light"><span aria-hidden="true">&#9728;</span><span class="visually-hidden">Switch to light theme</span><span aria-hidden="true">Light</span></span>
+        </button>
+        <div class="health-box" id="healthBox">
+          <div>Loading index&hellip;</div>
+        </div>
       </div>
     </header>
 
@@ -247,18 +669,19 @@
       <form id="searchForm" class="card">
         <div class="grid">
           <div>
-            <label for="boroughSelect">Choose your borough</label>
+            <label for="boroughSelect">Borough / LPA</label>
             <select id="boroughSelect">
               <option value="">All coverage entries</option>
             </select>
           </div>
-          <div>
-            <label for="queryInput">What are you looking for?</label>
+          <div class="field">
+            <label for="queryInput">Search funding records</label>
             <div class="query-row">
-              <input id="queryInput" type="text" value="Mandela Way cycle infrastructure Old Kent Road S106"
+              <input id="queryInput" type="text" required data-error="queryInputError" value="Mandela Way cycle infrastructure Old Kent Road S106"
                 placeholder="e.g. unspent cycling S106 near Old Kent Road, or ward NCIL..." />
-              <button id="searchBtn" class="btn" type="submit">Find funding</button>
+              <button id="searchBtn" class="btn" type="submit">Search</button>
             </div>
+            <div id="queryInputError" class="error-msg"><span role="img" aria-label="Error">&#9888;</span> Enter a search term (e.g. cycle infrastructure, S106, or ward name).</div>
           </div>
         </div>
         <div class="filters">
@@ -277,11 +700,15 @@
             <option value="spent_in_year">Spent in year</option>
             <option value="unverified">Unverified flow</option>
           </select>
-          <select id="clawbackFilter" aria-label="Clawback window">
-            <option value="">Any Deadline Window</option>
-            <option value="12">Expiring within 12 months</option>
-            <option value="24">Expiring within 24 months</option>
-          </select>
+          <span class="filter-group">
+            <select id="clawbackFilter" aria-label="Clawback window">
+              <option value="">Any Deadline Window</option>
+              <option value="12">Expiring within 12 months</option>
+              <option value="24">Expiring within 24 months</option>
+            </select>
+            <button type="button" class="toggletip-btn" interestfor="tip-clawback" popovertarget="tip-clawback" popovertargetaction="show" aria-label="More about clawback deadlines">?</button>
+            <div id="tip-clawback" popover="hint" class="tooltip-popover">Clawback deadlines are recorded only when explicitly stated in the council source. Any repayment obligation depends on the individual Section 106 agreement terms.</div>
+          </span>
           <div class="borough-totals" id="boroughTotals"></div>
         </div>
         <div class="chips" id="quickChips">
@@ -300,31 +727,36 @@
       <section class="hero-card" aria-label="About the data">
         <h2>About the data</h2>
         <p class="hero-lead">
-          When property developers build in London, councils can require them to fund local improvements. This free, independent tracker maintains a coverage register of 34 current London planning authorities plus 1 legacy transition entry (LLDC, whose planning powers returned to boroughs in December 2024). The register is not a claim that every authority has a published or indexed statement; see Compare boroughs for published, missing, and quarantined records. <strong>Cycling and transport pots are indexed today</strong>; wider categories (parks, walking, schools, housing, and air quality) are planned roadmap work. Statements report obligations agreed, receipts, allocations, expenditure, and retained balances separately — a retained balance is not necessarily unallocated or freely available for a new project, and any deadline or spending restriction depends on the source record and, for S106, the individual agreement terms.
+          Councils can require property developers to fund local infrastructure. This independent tracker covers 34 current London planning authorities plus 1 legacy transition entry (LLDC, whose planning powers returned to boroughs in December 2024).
         </p>
+        <ul style="margin:10px 0 0; padding-left:18px; font-size:13.5px; color:var(--muted); display:grid; gap:4px;">
+          <li><strong>Scope:</strong> Cycling and transport pots are indexed today; parks, walking, schools, housing, and air quality are on the roadmap.</li>
+          <li><strong>Verification:</strong> Citations link directly to council statements; classifications are not independently certified. Check <em>Compare boroughs</em> for published, missing, and quarantined authorities.</li>
+          <li><strong>Balances:</strong> Retained balances are not necessarily unallocated or available for new projects; spending deadlines depend on each source record and S106 agreement.</li>
+        </ul>
         <details class="legal-details">
           <summary>Plain-English legal guide (IFS, S106, CIL) &#9662;</summary>
           <div class="legal-grid">
             <div class="legal-item">
               <strong>Infrastructure Funding Statements (IFS)</strong>
-              Under <em>CIL Regulations 2010, Reg 121A (Schedule 2)</em>, <em>contribution receiving authorities</em> must publish an annual statement by 31 December following the reported financial year detailing developer contributions agreed, received, allocated, spent, and retained. Not every authority has published 2025/26 data; missing statements are flagged rather than estimated.
+              Under <em>CIL Regs 2010, Reg 121A (Schedule 2)</em>, receiving authorities publish annual figures on contributions agreed, received, allocated, spent, and retained by 31 December. Missing 2025/26 reports are flagged, never estimated.
             </div>
             <div class="legal-item">
               <strong>Section 106 (S106)</strong>
-              Under the <em>Town and Country Planning Act 1990, s.106</em>, planning obligations can require developers to carry out works or make financial contributions. For monetary obligations, any unspent repayment (<strong>clawback</strong>) depends on that agreement&rsquo;s specific spending and repayment terms.
+              Under the <em>Town and Country Planning Act 1990, s.106</em>, agreements may require works or cash contributions. Any repayment (<strong>clawback</strong>) depends on that agreement&rsquo;s spending and repayment terms.
             </div>
             <div class="legal-item">
-              <strong>Community Infrastructure Levy (CIL &amp; NCIL)</strong>
-              Under the <em>CIL Regulations 2010</em>, a per-square-metre charge funds local infrastructure. A local share (Neighbourhood CIL, 15% subject to a statutory cap, or 25% where a neighbourhood plan was in place before the first planning permission for the development or permission was granted by a qualifying neighbourhood development order) passes to a local council where one exists, subject to the statutory exceptions; where there is no local council, the charging authority retains the share and must spend it to support development of the area that generated the receipts. Government guidance recommends engaging local communities on those spending decisions.
+              <strong>CIL &amp; Neighbourhood CIL</strong>
+              A per-square-metre charge under <em>CIL Regs 2010</em>. A local share (15% capped, or 25% with a qualifying neighbourhood plan or development order) supports the area generating receipts, with community engagement recommended.
             </div>
             <div class="legal-item">
-              <strong>Mayoral CIL handling (project policy)</strong>
-              Mayoral CIL (MCIL1/MCIL2) is collected on behalf of the Mayor for strategic transport infrastructure, including the Elizabeth line. The index filters rows it identifies as Mayoral CIL; this does not independently verify every differently labelled pass-through or every borough total.
+              <strong>Mayoral CIL (project policy)</strong>
+              MCIL1/MCIL2 funds strategic Mayor/TfL transport (including the Elizabeth line), not borough budgets. Rows identified as Mayoral CIL are filtered from searchable totals; this does not independently verify differently labelled pass-throughs or every borough total.
             </div>
           </div>
         </details>
         <div class="notice-bar" role="note">
-          <strong>Not an incident-reporting tool:</strong> London IFS Tracker tracks developer funding only — it does not accept road collision or near-miss reports. To report a road traffic incident or upload camera footage, visit the <a href="https://www.met.police.uk/" target="_blank" rel="noreferrer">Metropolitan Police website</a> (or City of London Police / British Transport Police where relevant), or call <strong>101</strong> for non-emergencies. In an emergency, always call <strong>999</strong>.
+          <strong>Not an incident-reporting tool:</strong> This site tracks developer funding only. To report a road collision or near miss, use the <a href="https://www.met.police.uk/" target="_blank" rel="noreferrer">Metropolitan Police website</a> (or City of London / British Transport Police), call <strong>101</strong> for non-emergencies, or <strong>999</strong> in an emergency.
         </div>
       </section>
     </section>
@@ -333,7 +765,7 @@
     <section id="tab-map" class="panel">
       <div class="card">
         <div class="filters" style="margin-top:0; margin-bottom:12px;">
-          <label for="mapBoroughFilter" style="margin:0;">Borough filter:</label>
+          <label for="mapBoroughFilter" style="margin:0;">Borough:</label>
           <select id="mapBoroughFilter">
             <option value="">All geocoded LPAs</option>
           </select>
@@ -352,7 +784,7 @@
           <span><span class="dot" style="background:#059669;"></span>Borough CIL</span>
           <span><span class="dot" style="background:#7c3aed;"></span>Neighbourhood CIL</span>
           <span><span class="dot" style="background:#dc2626; width:13px; height:13px; border-radius:3px;"></span>LCC Top 10 Danger Hotspots (2021–2025)</span>
-          <span style="margin-left:auto; color:var(--subtle);">Circle size scaled by GBP amount &bull; Click any marker for citation</span>
+          <span style="margin-left:auto; color:var(--subtle);">Circle size = funding amount &bull; Click any marker for source citation</span>
         </div>
       </div>
     </section>
@@ -360,9 +792,13 @@
     <!-- Coverage register. Quarantined authorities are listed but not indexed. -->
     <section id="tab-scorecard" class="panel">
       <div class="card">
-        <p class="status-note">Authority counts include 34 current planning authorities and one legacy LLDC entry. Published statements under human review remain visible here but are excluded from search. Authority counts and indexed-pots counts are different measures.</p>
+        <p class="status-note">
+          34 London planning authorities plus 1 legacy entry (LLDC). Authorities under audit review stay listed with totals withheld from search.
+          <button type="button" class="toggletip-btn" interestfor="tip-quarantine" popovertarget="tip-quarantine" popovertargetaction="show" aria-label="Why are some authorities quarantined?" style="vertical-align:middle; margin-inline-start:4px;">?</button>
+          <span id="tip-quarantine" popover="hint" class="tooltip-popover">Authorities are quarantined automatically when reconciliation checks detect arithmetic drift above £1,000, missing source citations, or unresolved Schedule 2 flags. They stay listed with totals shown as Unknown until reviewed.</span>
+        </p>
         <div class="filters" style="margin-top:0; margin-bottom:14px;">
-          <label for="scoreFilter" style="margin:0;">Filter status:</label>
+          <label for="scoreFilter" style="margin:0;">Status:</label>
           <select id="scoreFilter">
             <option value="">All coverage entries</option>
             <option value="published">Published 2025/26 (on time, late, or date unknown)</option>
@@ -370,19 +806,32 @@
             <option value="legacy_transition">Legacy transition</option>
             <option value="quarantined">Quarantined only</option>
           </select>
+          <span class="mobile-sort-group">
+            <label for="mobileSortSelect" style="margin:0;">Sort:</label>
+            <select id="mobileSortSelect" aria-label="Sort boroughs">
+              <option value="">Default order</option>
+              <option value="1:text:ascending">LPA Name (A–Z)</option>
+              <option value="5:number:descending">Indexed Pots (high–low)</option>
+              <option value="3:number:descending">Unspent Borough CIL (high–low)</option>
+              <option value="4:number:descending">Retained S106 (high–low)</option>
+              <option value="2:text:ascending">Status</option>
+            </select>
+          </span>
           <span class="borough-totals" id="scoreSummary"></span>
         </div>
-        <div class="table-wrap">
-          <table>
+        <div id="scorecardSortStatus" role="status" class="visually-hidden"></div>
+        <div tabindex="0" role="region" aria-labelledby="scorecard-caption" class="table-wrap">
+          <table id="scorecardTable">
+            <caption id="scorecard-caption" class="visually-hidden">London local planning authority IFS coverage and developer funding totals</caption>
             <thead>
               <tr>
-                <th>Code</th>
-                <th>LPA Name</th>
-                <th>Status</th>
-                <th class="num">Unspent Borough CIL</th>
-                <th class="num">Retained S106</th>
-                <th class="num">Indexed Pots</th>
-                <th>Actions</th>
+                <th scope="col" data-type="text"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>Code</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col" data-type="text"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>LPA Name</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col" data-type="text"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>Status</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num" data-type="number"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>Unspent Borough CIL</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num" data-type="number"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>Retained S106</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num" data-type="number"><button type="button" class="sort-btn" commandfor="scorecardTable" command="--sort" aria-description="Sortable"><span>Indexed Pots</span><span class="sort-icon" aria-hidden="true"></span></button></th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody id="scorecardBody"></tbody>
@@ -395,8 +844,8 @@
     <!-- Tab 3: Daily Changelog -->
     <section id="tab-changelog" class="panel">
       <div class="card">
-        <h2 style="margin-top:0; font-size:18px;">CI-Gated Sync Changelog</h2>
-        <div id="changelogBody" class="status-note">Loading changelog&hellip;</div>
+        <h2 style="margin-top:0; font-size:18px;">Daily Sync History</h2>
+        <div id="changelogBody" class="status-note">Loading history&hellip;</div>
       </div>
     </section>
 
@@ -406,8 +855,18 @@
     </footer>
   </div>
 
+  <dialog id="citationDialog" closedby="any" aria-labelledby="citationDialogTitle">
+    <div class="dialog-header">
+      <h1 id="citationDialogTitle">Audit Citation</h1>
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm btn-outline" autofocus>Close</button>
+      </form>
+    </div>
+    <div class="dialog-body" id="citationDialogBody"></div>
+  </dialog>
+
   <script>
-    const state = { boroughs: [], health: null, changelog: [], mapData: null, map: null, mapInitialized: false };
+    const state = { boroughs: [], health: null, changelog: [], mapData: null, map: null, mapInitialized: false, lastHits: [] };
     let searchVersion = 0;
     let foiVersion = 0;
     let example = { borough: "Southwark", query: document.getElementById("queryInput").value };
@@ -502,7 +961,7 @@
       const el = document.getElementById("boroughTotals");
       const b = state.boroughs.find((x) => x.lpa_name === sel);
       if (!b) {
-        el.textContent = "Searching across all non-quarantined LPAs";
+        el.textContent = "Searching all non-quarantined LPAs";
         return;
       }
       const caveat = isQuarantined(b)
@@ -524,8 +983,11 @@
         ? publishedStatuses.reduce((sum, status) => sum + Number(cb[status] || 0), 0)
         : Number(h.published_lpas);
       document.getElementById("healthBox").innerHTML = `
-        <div><strong>Index built:</strong> ${esc(fmtDate(h.built_at_utc))}</div>
-        <div><strong>Indexed Transport Pots:</strong> ${esc(h.pots_indexed)} (matching MCIL labels filtered: ${esc(h.skipped_mcil)})</div>
+        <div><strong>Updated:</strong> ${esc(fmtDate(h.built_at_utc))}</div>
+        <div><strong>${esc(h.pots_indexed)}</strong> indexed transport pots &bull; ${esc(h.skipped_mcil)} MCIL rows filtered
+          <button type="button" class="toggletip-btn" interestfor="tip-mcil" popovertarget="tip-mcil" popovertargetaction="show" aria-label="About Mayoral CIL filtering" style="vertical-align:middle; margin-inline-start:3px;">?</button>
+          <span id="tip-mcil" popover="hint" class="tooltip-popover">Mayoral CIL (MCIL1/MCIL2) is collected for TfL and the Elizabeth line, not spendable borough budgets. Rows identified as MCIL are excluded from searchable totals; this does not independently verify differently labelled pass-throughs or every borough total.</span>
+        </div>
         <div class="health-stats">
           <span class="pill green">${esc(publishedCount)} published</span>
           <span class="pill red">${esc(qCount)} quarantined</span>
@@ -533,6 +995,7 @@
           <span class="pill">${esc(cb.legacy_transition || 0)} legacy</span>
         </div>
       `;
+      wireHintTooltips(document.getElementById("healthBox"));
     }
 
     async function fetchBoroughs() {
@@ -586,7 +1049,7 @@
           <div class="changelog-item">
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;">
               <strong>${esc(fmtDate(ts))}</strong>
-              <span class="pill ${gatesPassed ? "green" : "red"}">${gatesPassed ? "CI Gates Passed" : "Gates Failed"}</span>
+              <span class="pill ${gatesPassed ? "green" : "red"}">${gatesPassed ? "Verified" : "Blocked"}</span>
             </div>
             <div class="mono" style="color:var(--subtle); margin-top:4px;">source: ${esc(src)}</div>
             <div style="margin-top:4px; font-size:12px; color:var(--muted);">
@@ -631,16 +1094,16 @@
         </div>
         <p style="margin:6px 0 8px; font-size:12px;">Review and send this yourself — nothing is sent automatically. Legal wording is kept in the draft.</p>
         <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-          <label style="font-size:12px;">Your name <input type="text" class="foi-sender-name" placeholder="Optional — e.g. Alex Smith" style="margin-left:4px; padding:4px 8px; border:1px solid var(--border); border-radius:6px;" /></label>
-          <label style="font-size:12px;">Organisation <input type="text" class="foi-sender-org" placeholder="Optional — e.g. Local cycling group" style="margin-left:4px; padding:4px 8px; border:1px solid var(--border); border-radius:6px;" /></label>
+          <label style="font-size:12px;">Your name <input type="text" autocomplete="name" class="foi-sender-name" placeholder="Optional — e.g. Alex Smith" style="margin-left:4px; padding:4px 8px; border:1px solid var(--input-border); border-radius:6px;" /></label>
+          <label style="font-size:12px;">Organisation <input type="text" autocomplete="organization" class="foi-sender-org" placeholder="Optional — e.g. Local cycling group" style="margin-left:4px; padding:4px 8px; border:1px solid var(--input-border); border-radius:6px;" /></label>
         </div>
         <pre class="foi" id="foiPreview">${esc(initialDraft)}</pre>
         <label style="display:block; margin-top:8px; font-size:11.5px; color:var(--muted);">
           Manual copy fallback (select and paste into the council&rsquo;s FOI form or email):
-          <textarea readonly class="foi-manual" rows="6" style="display:block; width:100%; margin-top:4px; padding:8px; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11.5px; border:1px solid var(--amber-border); border-radius:8px; color:var(--text); background:#fff;">${esc(initialDraft)}</textarea>
+          <textarea readonly class="foi-manual" rows="6" style="display:block; width:100%; margin-top:4px; padding:8px; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:11.5px; border:1px solid var(--amber-border); border-radius:8px; color:var(--text); background:var(--surface);">${esc(initialDraft)}</textarea>
         </label>
       `;
-      targetEl.innerHTML = "";
+      targetEl.replaceChildren();
       targetEl.appendChild(wrap);
       const nameInput = wrap.querySelector(".foi-sender-name");
       const orgInput = wrap.querySelector(".foi-sender-org");
@@ -660,12 +1123,13 @@
 
     function invalidateSearch(message = "Search changed. Press Search to apply your changes.", { clearFoi = false } = {}) {
       searchVersion++;
-      document.getElementById("searchFeedback").innerHTML = "";
-      document.getElementById("resultsContainer").innerHTML = "";
+      state.lastHits = [];
+      document.getElementById("searchFeedback").replaceChildren();
+      document.getElementById("resultsContainer").replaceChildren();
       if (clearFoi) {
         foiVersion++;
         activeFoiCode = null;
-        document.getElementById("scorecardFoiArea").innerHTML = "";
+        document.getElementById("scorecardFoiArea").replaceChildren();
       }
       document.getElementById("searchState").textContent = message;
       const btn = document.getElementById("searchBtn");
@@ -869,6 +1333,7 @@
       }
 
       const hits = data.results || [];
+      state.lastHits = hits;
       const dc = data.deadline_coverage;
       const deadlineNote = dc && dc.eligible_records > 0
         ? (dc.known_dates === 0
@@ -884,7 +1349,7 @@
         return;
       }
 
-      const meta = `<div class="results-meta" style="flex-wrap:wrap;gap:6px;"><span>Showing <strong>${hits.length}</strong> citation-backed pot${hits.length === 1 ? "" : "s"}${deadlineNote ? ` &bull; ${esc(deadlineNote)}` : ""}</span><span>Query latency: ${esc(data.latency_ms ?? "—")} ms</span></div>`;
+      const meta = `<div class="results-meta" style="flex-wrap:wrap;gap:6px;"><span><strong>${hits.length}</strong> cited pot${hits.length === 1 ? "" : "s"}${deadlineNote ? ` &bull; ${esc(deadlineNote)}` : ""}</span><span>${esc(data.latency_ms ?? "—")} ms</span></div>`;
       const potStatusPill = (st) => {
         if (st === "unallocated") return '<span class="pill green">Unallocated</span>';
         if (st === "allocated_unspent") return '<span class="pill amber">Allocated but unspent</span>';
@@ -935,20 +1400,24 @@
             </div>
             ${hit.nearest_hotspot ? `
               <div class="hotspot">
-                <strong>Context — nearby danger hotspot:</strong> ${esc(hit.nearest_hotspot.name)} (${Math.round(hit.nearest_hotspot.distance_m)}m away; proximity does not confirm eligibility)
+                <strong>Nearby LCC Danger Hotspot:</strong> ${esc(hit.nearest_hotspot.name)} (${Math.round(hit.nearest_hotspot.distance_m)}m away — proximity does not confirm eligibility)
               </div>` : ""}
             <div class="citation">
-              <span><strong>Audit Citation:</strong> p.${esc(cit.page_number)}${tablePart} — &ldquo;${esc(cit.verbatim_row_label)}&rdquo;</span>
+              <span><strong>Source:</strong> p.${esc(cit.page_number)}${tablePart} — &ldquo;${esc(cit.verbatim_row_label)}&rdquo;</span>
               <span style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-                ${sharePath ? `<button type="button" class="btn btn-sm btn-outline act-share" data-share="${esc(sharePath)}">Copy finding link</button>` : ""}
-                ${reportIssueUrl ? `<a href="${esc(reportIssueUrl)}" target="_blank" rel="noopener noreferrer">Report data issue</a>` : ""}
-                ${sourceUrl ? `<a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open Official Council Source &rarr;</a>` : ""}
+                <button type="button" class="btn btn-sm btn-outline act-citation" data-pot-id="${esc(hit.pot_id)}">Inspect citation</button>
+                ${sharePath ? `<button type="button" class="btn btn-sm btn-outline act-share" data-share="${esc(sharePath)}">Copy link</button>` : ""}
+                ${reportIssueUrl ? `<a href="${esc(reportIssueUrl)}" target="_blank" rel="noopener noreferrer">Report issue</a>` : ""}
+                ${sourceUrl ? `<a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Official source &rarr;</a>` : ""}
               </span>
             </div>
           </article>
         `;
       }).join("");
       box.innerHTML = meta + cards;
+      box.querySelectorAll(".act-citation").forEach((btn) => {
+        btn.addEventListener("click", () => openCitationDialog(btn.dataset.potId));
+      });
       box.querySelectorAll(".act-share").forEach((btn) => {
         btn.addEventListener("click", () => {
           const base = window.location && window.location.origin ? window.location.origin : "";
@@ -984,15 +1453,18 @@
           (isQuarantined(b) || isHeadlineQuarantined(b)) ? b.validate_issue_url : (b.compliance_status === "missing_2025_26" ? b.submit_source_issue_url : b.report_issue_url)
         );
         const actionIssueLabel = (isQuarantined(b) || isHeadlineQuarantined(b)) ? "Validate" : (b.compliance_status === "missing_2025_26" ? "Submit URL" : "Report issue");
+        const cilNum = !isLegacy(b) && !isQuarantined(b) && !isHeadlineQuarantined(b) && b.compliance_status !== "missing_2025_26" ? parseMoney(b.unspent_borough_cil_gbp) : null;
+        const s106Num = !isLegacy(b) && !isQuarantined(b) && !isHeadlineQuarantined(b) && b.compliance_status !== "missing_2025_26" ? parseMoney(b.retained_s106_gbp) : null;
+        const potsNum = parseMoney(b.indexed_transport_pots);
         return `
         <tr>
-          <td class="mono">${esc(b.lpa_code)}</td>
-          <td><strong>${esc(b.lpa_name)}</strong>${flagNote}${checkedNote}</td>
-          <td>${statusBadge(b)}</td>
-          <td class="num">${formatHeadline(b, b.unspent_borough_cil_gbp)}${!isLegacy(b) && !isQuarantined(b) && b.unspent_borough_cil_gbp != null ? qCaveat : ""}</td>
-          <td class="num">${formatHeadline(b, b.retained_s106_gbp)}${!isLegacy(b) && !isQuarantined(b) && b.retained_s106_gbp != null ? qCaveat : ""}</td>
-          <td class="num">${esc(b.indexed_transport_pots)}</td>
-          <td style="white-space:nowrap;">
+          <td class="mono" data-label="Code">${esc(b.lpa_code)}</td>
+          <th scope="row">${esc(b.lpa_name)}${flagNote}${checkedNote}</th>
+          <td data-label="Status">${statusBadge(b)}</td>
+          <td class="num" data-label="Unspent Borough CIL" data-missing="${cilNum === null ? "true" : "false"}" data-value="${cilNum === null ? "" : esc(cilNum)}">${formatHeadline(b, b.unspent_borough_cil_gbp)}${!isLegacy(b) && !isQuarantined(b) && b.unspent_borough_cil_gbp != null ? qCaveat : ""}</td>
+          <td class="num" data-label="Retained S106" data-missing="${s106Num === null ? "true" : "false"}" data-value="${s106Num === null ? "" : esc(s106Num)}">${formatHeadline(b, b.retained_s106_gbp)}${!isLegacy(b) && !isQuarantined(b) && b.retained_s106_gbp != null ? qCaveat : ""}</td>
+          <td class="num" data-label="Indexed Pots" data-missing="${potsNum === null ? "true" : "false"}" data-value="${potsNum === null ? "" : esc(potsNum)}">${esc(b.indexed_transport_pots ?? "Unknown")}</td>
+          <td data-label="Actions" style="white-space:nowrap;">
             <button type="button" class="btn btn-sm btn-outline act-search" data-name="${esc(b.lpa_name)}">Search</button>
             <button type="button" class="btn btn-sm btn-outline act-foi" data-code="${esc(b.lpa_code)}" style="margin-left:4px;">FOI</button>
             ${actionIssueUrl ? `<a class="btn btn-sm btn-outline" href="${esc(actionIssueUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left:4px; text-decoration:none;">${esc(actionIssueLabel)}</a>` : ""}
@@ -1283,6 +1755,331 @@
         runSearch();
       });
     });
+
+    function openCitationDialog(potId) {
+      const dialog = document.getElementById("citationDialog");
+      const body = document.getElementById("citationDialogBody");
+      const hit = (state.lastHits || []).find((h) => h.pot_id === potId);
+      if (!dialog || !body || !hit || typeof dialog.showModal !== "function") return;
+      const cit = hit.citation || {};
+      const title = hit.site_address || hit.ward || cit.verbatim_row_label || hit.pot_id;
+      const sourceUrl = safeHttpUrl(cit.source_url);
+      const reportIssueUrl = safeHttpUrl(hit.report_issue_url);
+      const citationText = `${hit.lpa_name} — ${title} (${gbp(hit.amount_gbp)}) | p.${cit.page_number ?? "—"}${cit.table_ref ? `, ${cit.table_ref}` : ""}: "${cit.verbatim_row_label ?? ""}"${sourceUrl ? ` (${sourceUrl})` : ""}`;
+      body.innerHTML = `
+        <div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+            <span class="pill">${esc(hit.lpa_name)}</span>
+            <span class="pill indigo">${esc((hit.funding_stream || "").replace(/_/g, " "))}</span>
+            <span class="pill">${esc((hit.status || "").replace(/_/g, " "))}</span>
+          </div>
+          <div style="font-size:17px; font-weight:700;">${esc(title)}</div>
+          <div style="font-size:24px; font-weight:800; color:var(--brand); margin-top:4px;">${gbp(hit.amount_gbp)}</div>
+        </div>
+        <div>
+          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--subtle); margin-bottom:6px;">Verbatim source row label</div>
+          <blockquote class="citation-quote">&ldquo;${esc(cit.verbatim_row_label)}&rdquo;</blockquote>
+        </div>
+        <dl class="citation-dl">
+          <dt>Page number</dt><dd>${esc(cit.page_number)}</dd>
+          ${cit.table_ref ? `<dt>Table / annex</dt><dd>${esc(cit.table_ref)}</dd>` : ""}
+          <dt>Pot ID</dt><dd class="mono">${esc(hit.pot_id)}</dd>
+          ${hit.planning_ref ? `<dt>Planning ref</dt><dd>${esc(hit.planning_ref)}</dd>` : ""}
+          ${hit.ward ? `<dt>Ward</dt><dd>${esc(hit.ward)}</dd>` : ""}
+          ${hit.clawback_expiry_date ? `<dt>Clawback</dt><dd>${esc(hit.clawback_expiry_date)} (${esc(hit.clawback_months_left)}m left)</dd>` : ""}
+          ${hit.nearest_hotspot ? `<dt>Nearby hotspot</dt><dd>${esc(hit.nearest_hotspot.name)} (${Math.round(hit.nearest_hotspot.distance_m)}m away)</dd>` : ""}
+        </dl>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-sm" id="copyDialogCitationBtn">Copy citation</button>
+          ${sourceUrl ? `<a class="btn btn-sm btn-outline" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open council source &rarr;</a>` : ""}
+          ${reportIssueUrl ? `<a class="btn btn-sm btn-outline" href="${esc(reportIssueUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Report data issue</a>` : ""}
+        </div>
+      `;
+      const copyBtn = body.querySelector("#copyDialogCitationBtn");
+      if (copyBtn && copyBtn.addEventListener) copyBtn.addEventListener("click", (e) => copyText(citationText, e.target));
+      dialog.showModal();
+    }
+
+    function wireHintTooltips(root) {
+      if (!root || typeof document === "undefined" || typeof root.querySelectorAll !== "function") return;
+      const getAccessibleName = (trigger) => {
+        const label = trigger.getAttribute && trigger.getAttribute("aria-label");
+        if (label) return label.trim();
+        return String(trigger.textContent || "").replace(/\s+/g, " ").trim();
+      };
+      root.querySelectorAll("[interestfor]").forEach((trigger) => {
+        const id = trigger.getAttribute("interestfor");
+        if (!id || typeof document.getElementById !== "function") return;
+        const hint = document.getElementById(id);
+        if (!hint || hint.getAttribute("popover") !== "hint") return;
+        const hintText = String(hint.textContent || "").replace(/\s+/g, " ").trim();
+        const name = getAccessibleName(trigger);
+        if (hintText && name && hintText.toLowerCase() === name.toLowerCase()) return;
+        if (!hint.hasAttribute("role")) hint.setAttribute("role", "tooltip");
+        const opensOnActivate = trigger.getAttribute("popovertarget") === id || trigger.getAttribute("commandfor") === id;
+        if (!name && !trigger.hasAttribute("aria-labelledby")) {
+          trigger.setAttribute("aria-labelledby", id);
+        } else if (opensOnActivate && !trigger.hasAttribute("aria-expanded")) {
+          const isOpen = typeof hint.matches === "function" && (() => { try { return hint.matches(":popover-open"); } catch { return false; } })();
+          trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          trigger.dataset.ownsTooltipExpanded = "1";
+        } else if (!opensOnActivate && !trigger.hasAttribute("aria-describedby")) {
+          trigger.setAttribute("aria-describedby", id);
+        }
+        if (typeof HTMLButtonElement !== "undefined" && !("interestForElement" in HTMLButtonElement.prototype) && !trigger.dataset.hoverWired) {
+          trigger.dataset.hoverWired = "1";
+          const show = () => { try { if (typeof hint.showPopover === "function" && !hint.matches(":popover-open")) hint.showPopover(); } catch {} };
+          const hide = () => { try { if (typeof hint.hidePopover === "function" && hint.matches(":popover-open")) hint.hidePopover(); } catch {} };
+          trigger.addEventListener("pointerenter", show);
+          trigger.addEventListener("pointerleave", hide);
+          trigger.addEventListener("focus", show);
+          trigger.addEventListener("blur", hide);
+        }
+      });
+    }
+
+    function initProgressiveEnhancements() {
+      if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+
+      // 1. Two-state dark mode toggle
+      const themeBtn = document.getElementById("themeToggle");
+      const metaScheme = typeof document.querySelector === "function" ? document.querySelector('meta[name="color-scheme"]') : null;
+      const mql = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+      const applyStoredScheme = () => {
+        if (!metaScheme) return;
+        try {
+          const saved = typeof localStorage !== "undefined" ? localStorage.getItem("color-scheme") : null;
+          metaScheme.content = saved === "light" || saved === "dark" ? saved : "light dark";
+        } catch {}
+      };
+      if (themeBtn && metaScheme) {
+        themeBtn.addEventListener("click", () => {
+          const systemDark = mql ? mql.matches : false;
+          const stored = metaScheme.content === "light" || metaScheme.content === "dark" ? metaScheme.content : null;
+          const currentlyDark = stored ? stored === "dark" : systemDark;
+          const target = currentlyDark ? "light" : "dark";
+          const matchesSystem = (target === "dark") === systemDark;
+          try {
+            if (typeof localStorage !== "undefined") {
+              if (matchesSystem) localStorage.removeItem("color-scheme");
+              else localStorage.setItem("color-scheme", target);
+            }
+          } catch {}
+          metaScheme.content = matchesSystem ? "light dark" : target;
+        });
+      }
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("storage", (e) => {
+          if (e.key === "color-scheme") applyStoredScheme();
+        });
+      }
+
+      // 2. Citation dialog close reset & closedby="any" fallback
+      const citationDialog = document.getElementById("citationDialog");
+      if (citationDialog) {
+        citationDialog.addEventListener("close", () => { citationDialog.returnValue = ""; });
+        if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+          const isOutside = (e) => {
+            const r = citationDialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          let pressedOutside = false;
+          citationDialog.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e); });
+          citationDialog.addEventListener("pointerup", (e) => { if (pressedOutside && isOutside(e)) citationDialog.close(); });
+        }
+      }
+
+      // 3. Tooltips / toggletips ARIA sync & Safari popover="hint" fallback
+      try {
+        const probe = document.createElement("div");
+        probe.popover = "hint";
+        if (probe.popover !== "hint") {
+          document.addEventListener("beforetoggle", (event) => {
+            const target = event.target;
+            if (!target || typeof target.getAttribute !== "function") return;
+            const isToggletip = target.getAttribute("popover") === "hint" &&
+              typeof document.querySelector === "function" &&
+              document.querySelector(`[popovertarget="${target.id}"]`);
+            if (event.newState === "open" && isToggletip) target.popover = "auto";
+          }, true);
+        }
+      } catch {}
+      document.addEventListener("toggle", (event) => {
+        const pop = event.target;
+        if (!pop || !pop.id || typeof document.querySelectorAll !== "function") return;
+        const expanded = event.newState === "open" ? "true" : "false";
+        document.querySelectorAll(`[interestfor="${pop.id}"][data-owns-tooltip-expanded="1"]`).forEach((t) => {
+          t.setAttribute("aria-expanded", expanded);
+        });
+      }, true);
+      wireHintTooltips(document);
+
+      // 4. Sortable scorecard table (invoker commands + click fallback + moveBefore)
+      const table = document.getElementById("scorecardTable");
+      const tbody = document.getElementById("scorecardBody");
+      const sortStatus = document.getElementById("scorecardSortStatus");
+      if (table && tbody && table.tHead && table.tHead.rows && table.tHead.rows[0]) {
+        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+        const sortTableByIndex = (idx, directionOverride) => {
+          const th = table.tHead.rows[0].cells[idx];
+          if (!th) return;
+          const direction = directionOverride || (th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending");
+          for (const header of table.tHead.rows[0].cells) header.removeAttribute("aria-sort");
+          th.setAttribute("aria-sort", direction);
+          const type = th.dataset.type || "text";
+          const factor = direction === "ascending" ? 1 : -1;
+          const isMissing = (row) => {
+            const cell = row.cells[idx];
+            if (!cell) return true;
+            if (cell.dataset && cell.dataset.missing === "true") return true;
+            return type === "number" && cell.dataset && cell.dataset.value === "";
+          };
+          const valOf = (row) => {
+            const cell = row.cells[idx];
+            if (!cell) return "";
+            return cell.dataset && cell.dataset.value !== undefined ? cell.dataset.value : String(cell.textContent || "").trim();
+          };
+          const rows = Array.from(tbody.rows).sort((a, b) => {
+            const aMissing = isMissing(a);
+            const bMissing = isMissing(b);
+            if (aMissing && bMissing) return 0;
+            if (aMissing) return 1;
+            if (bMissing) return -1;
+            return factor * (type === "number" ? Number(valOf(a)) - Number(valOf(b)) : collator.compare(valOf(a), valOf(b)));
+          });
+          const reorder = () => {
+            for (const row of rows) {
+              if (typeof tbody.moveBefore === "function") tbody.moveBefore(row, null);
+              else tbody.appendChild(row);
+            }
+          };
+          if (typeof table.startViewTransition === "function") {
+            table.startViewTransition(reorder);
+          } else {
+            reorder();
+          }
+          if (sortStatus) {
+            sortStatus.textContent = `Sorted by ${String(th.textContent || "").trim()}, ${direction}, ${rows.length} rows`;
+          }
+        };
+        const sortBy = (button) => {
+          const th = button.closest("th");
+          if (th) sortTableByIndex(th.cellIndex);
+        };
+        table.addEventListener("command", (event) => {
+          if (event.command === "--sort" && event.source) sortBy(event.source);
+        });
+        if (typeof HTMLButtonElement !== "undefined" && !("commandForElement" in HTMLButtonElement.prototype)) {
+          table.tHead.querySelectorAll('button[command="--sort"]').forEach((btn) => {
+            btn.addEventListener("click", () => sortBy(btn));
+          });
+        }
+        const mobileSort = document.getElementById("mobileSortSelect");
+        if (mobileSort) {
+          mobileSort.addEventListener("change", () => {
+            if (!mobileSort.value) {
+              renderScorecard();
+              for (const header of table.tHead.rows[0].cells) header.removeAttribute("aria-sort");
+              return;
+            }
+            const [idxStr, , dir] = mobileSort.value.split(":");
+            sortTableByIndex(Number(idxStr), dir);
+          });
+        }
+      }
+
+      // 5. Post-interaction accessible form validation sync (:user-invalid + aria-invalid + live region)
+      if (document.body && typeof document.body.appendChild === "function") {
+        const hasNativeUserInvalid = typeof CSS !== "undefined" && typeof CSS.supports === "function" && (() => {
+          try { return CSS.supports("selector(:user-invalid)"); } catch { return false; }
+        })();
+        const dirtyState = new WeakMap();
+        const flagged = new WeakSet();
+        const announced = new WeakSet();
+        const announcer = document.createElement("div");
+        announcer.setAttribute("aria-live", "polite");
+        announcer.className = "visually-hidden";
+        document.body.appendChild(announcer);
+        let announceTimer;
+        let announcedField;
+        const linkError = (el, shown) => {
+          const errorId = el.dataset && el.dataset.error;
+          if (!errorId) return;
+          const ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== errorId);
+          if (shown) ids.push(errorId);
+          if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+          else el.removeAttribute("aria-describedby");
+        };
+        const announceError = (el) => {
+          const error = el.dataset && el.dataset.error ? document.getElementById(el.dataset.error) : null;
+          if (!error) return;
+          clearTimeout(announceTimer);
+          announcer.textContent = "";
+          announcedField = el;
+          const labelText = el.labels && el.labels[0] ? `${String(el.labels[0].textContent || "").trim()}: ` : "";
+          announceTimer = setTimeout(() => {
+            announcer.textContent = labelText + String(error.textContent || "").replace(/\s+/g, " ").trim();
+          }, 500);
+        };
+        const syncAria = (el, announce = false) => {
+          if (!el || typeof el.matches !== "function" || !el.matches("input, select, textarea")) return;
+          let invalid = false;
+          if (hasNativeUserInvalid) {
+            invalid = el.matches(":user-invalid");
+          } else {
+            const st = dirtyState.get(el);
+            invalid = Boolean(st && st.hasInteracted && st.hasBlurred && el.validity && !el.validity.valid);
+            el.classList.toggle("user-invalid-fallback", invalid);
+          }
+          if (invalid) {
+            if (announce && !announced.has(el)) {
+              announceError(el);
+              announced.add(el);
+            }
+            el.setAttribute("aria-invalid", "true");
+            linkError(el, true);
+            flagged.add(el);
+          } else if (flagged.has(el) || el.getAttribute("aria-invalid") !== "true") {
+            el.setAttribute("aria-invalid", "false");
+            linkError(el, false);
+            flagged.delete(el);
+            announced.delete(el);
+            if (announcedField === el) {
+              clearTimeout(announceTimer);
+              announcer.textContent = "";
+            }
+          }
+        };
+        document.querySelectorAll("input, select, textarea").forEach((el) => syncAria(el));
+        document.addEventListener("blur", (e) => {
+          const el = e.target;
+          if (!hasNativeUserInvalid && el) {
+            const st = dirtyState.get(el) || { hasInteracted: false, hasBlurred: false };
+            st.hasBlurred = true;
+            dirtyState.set(el, st);
+          }
+          syncAria(el, true);
+        }, true);
+        document.addEventListener("input", (e) => {
+          const el = e.target;
+          if (!hasNativeUserInvalid && el) {
+            const st = dirtyState.get(el) || { hasInteracted: false, hasBlurred: false };
+            st.hasInteracted = true;
+            dirtyState.set(el, st);
+          }
+          if (el && typeof el.hasAttribute === "function" && el.hasAttribute("aria-invalid")) syncAria(el);
+        });
+        document.addEventListener("change", (e) => syncAria(e.target, true), true);
+        document.addEventListener("invalid", (e) => {
+          const el = e.target;
+          if (!hasNativeUserInvalid && el) dirtyState.set(el, { hasInteracted: true, hasBlurred: true });
+          if (el) announced.add(el);
+          syncAria(el);
+        }, true);
+      }
+    }
+
+    initProgressiveEnhancements();
 
     (async () => {
       try {
