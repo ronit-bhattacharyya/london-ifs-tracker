@@ -17,6 +17,7 @@ _TABLE_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mc
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
+_NONMONEY_ROW_RE = re.compile(r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -55,13 +56,14 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow
     return ((-1 if negative else 1) * Decimal(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
 
 
-def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, conflict_context: str = "") -> float | None:
+def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, conflict_context: str = "", row_label: str = "") -> float | None:
     context = global_ctx + " " + unit_context
     page_scale_conflict = _CURRENCY_RE.search(conflict_context) and _THOUSANDS_RE.search(conflict_context) and _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(hdr + " " + context)
     header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
     mixed_unit_context = _MIXED_UNIT_RE.search(context + " " + conflict_context) and (_CURRENCY_RE.search(context + " " + conflict_context) or _THOUSANDS_RE.search(context + " " + conflict_context))
     conflicting_units = page_scale_conflict or header_scale_conflict or mixed_unit_context
-    if (_NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
+    if (_NONMONEY_HDR_RE.search(hdr) or _NONMONEY_ROW_RE.search(row_label)
+            or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
             or _BILLIONS_RE.search(hdr + " " + context + " " + conflict_context) or conflicting_units):
         return None
     return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
@@ -99,7 +101,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context)))
+            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label)))
     return cells
 
 
@@ -110,10 +112,14 @@ def _pdf_has_ambiguous_spans(bboxes: list[list[tuple[float, ...] | None]]) -> bo
     return any(len(row) != len(headers) or any(b is not None and (h is None or abs(b[0] - h[0]) > 2 or abs(b[2] - h[2]) > 2) for i, b in enumerate(row) for h in [headers[i]]) or (p := [b for b in row if b is not None]) and any(abs(b[1] - p[0][1]) > 2 or abs(b[3] - p[0][3]) > 2 for b in p) for row in bboxes)
 
 
-def _pdf_table_context(page: Any, bbox: tuple[float, ...]) -> str:
+def _pdf_table_context(page: Any, bbox: tuple[float, ...], other_bboxes: list[tuple[float, ...]] | None = None) -> str:
     if len(bbox) != 4:
         return ""
     x0, table_top, x1, _ = bbox
+    context_top = table_top - 72.0
+    for other in other_bboxes or []:
+        if len(other) == 4 and other[3] <= table_top and min(x1, other[2]) - max(x0, other[0]) > 0:
+            context_top = max(context_top, other[3])
     lines: list[dict[str, Any]] = []
     for word in sorted(page.extract_words(), key=lambda item: (float(item["top"]), float(item["x0"]))):
         top, bottom = float(word["top"]), float(word["bottom"])
@@ -131,13 +137,14 @@ def _pdf_table_context(page: Any, bbox: tuple[float, ...]) -> str:
     for line in lines:
         gap = table_top - line["bottom"]
         overlap = min(x1, line["x1"]) - max(x0, line["x0"])
-        line_height = line["bottom"] - line["top"]
-        if gap >= 0 and gap <= max(4.0, line_height * 1.5) and overlap > 0:
+        if gap >= 0 and gap <= 72.0 and line["top"] >= context_top and overlap > 0:
             nearby.append((gap, line))
     if not nearby:
         return ""
-    _, closest = min(nearby, key=lambda item: item[0])
-    return " ".join(str(word["text"]) for word in sorted(closest["words"], key=lambda item: float(item["x0"])))
+    return " ".join(
+        " ".join(str(word["text"]) for word in sorted(line["words"], key=lambda item: float(item["x0"])))
+        for _, line in sorted(nearby, key=lambda item: item[1]["top"])
+    )
 
 
 def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> list[TableCell]:
@@ -148,12 +155,15 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
             if target is not None and (idx + 1) not in target:
                 continue
             page_tables = page.find_tables()
+            table_bboxes = [tuple(float(v) for v in table.bbox) for table in page_tables]
             for t_idx, tbl in enumerate(page_tables):
                 rows = [[str(c or "") for c in r] for r in (tbl.extract() or [])]
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
                 if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
                     continue
-                table_context = _pdf_table_context(page, tuple(float(v) for v in tbl.bbox))
+                table_context = _pdf_table_context(
+                    page, table_bboxes[t_idx], [bbox for other_idx, bbox in enumerate(table_bboxes) if other_idx != t_idx]
+                )
                 out.extend(
                     _grid_to_cells(
                         rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes,
@@ -239,10 +249,18 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 rows = []
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
+        context_parts: list[str] = []
         prev = tbl.previous_sibling
-        while isinstance(prev, NavigableString) and not str(prev).strip():
+        while prev is not None and len(context_parts) < 4:
+            while isinstance(prev, NavigableString) and not str(prev).strip():
+                prev = prev.previous_sibling
+            if not isinstance(prev, Tag) or prev.name not in {"p", "h1", "h2", "h3"}:
+                break
+            context_parts.append(prev.get_text(" ", strip=True))
+            if prev.name in {"h1", "h2", "h3"}:
+                break
             prev = prev.previous_sibling
-        adjacent_context = prev.get_text(" ", strip=True) if isinstance(prev, Tag) and prev.name in {"p", "h1", "h2", "h3"} else ""
+        adjacent_context = " ".join(reversed(context_parts))
         unit_context = adjacent_context if allow_adjacent_context else ""
         conflict_context = adjacent_context if not allow_adjacent_context else ""
         table_context = " ".join(filter(None, (title_ctx, adjacent_context)))

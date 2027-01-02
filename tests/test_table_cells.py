@@ -267,6 +267,15 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells.verify_cell_citation(
         250, "MCIL2 / Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier"
     )[0]
+    separated_context = table_cells.extract_html_table_cells(
+        "<section id='separated-context'><h2>Mayoral CIL receipts (£ millions)</h2>"
+        "<p>Financial summary</p><table id='separated-table'><tr><th>Project</th><th>Amount (£)</th></tr>"
+        "<tr><td>Cycleway</td><td>2</td></tr></table></section>",
+        "separated-context",
+    )
+    separated_cell = next(cell for cell in separated_context if cell.col_index == 1)
+    assert separated_cell.row_label == "Mayoral CIL / Cycleway"
+    assert separated_cell.unit_scale is None
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -316,6 +325,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
     )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "Value"], ["Number of applications", "3"]], "all", "application_count",
+        global_unit_context="Financial statistics (£ where applicable)",
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "Value"], ["Admin expenses (5%)", "5"]], "all", "admin_rate",
+        global_unit_context="Financial statistics (£ where applicable)",
+    )[1].unit_scale == 1
     assert table_cells._grid_to_cells(
         [["Row", "Not spent (£)"], ["Cycleway", "250"]], "all", "not_spent"
     )[1].unit_scale == 1
@@ -433,3 +450,25 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
     assert not table_cells.verify_cell_citation(
         250000, "Cycleway", unrelated, col_header="Amount", table_id="pdf_p1_t1"
     )[0]
+
+
+def test_pdf_table_context_keeps_a_nearby_heading_across_an_intervening_paragraph() -> None:
+    class PageText:
+        def extract_words(self) -> list[dict[str, float | str]]:
+            return [
+                {"text": word, "x0": 10.0 + idx * 35, "x1": 38.0 + idx * 35, "top": 0.0, "bottom": 10.0}
+                for idx, word in enumerate("Mayoral CIL receipts (£ millions)".split())
+            ] + [
+                {"text": word, "x0": 10.0 + idx * 40, "x1": 42.0 + idx * 40, "top": 15.0, "bottom": 25.0}
+                for idx, word in enumerate("Financial summary".split())
+            ]
+
+    context = table_cells._pdf_table_context(PageText(), (10.0, 40.0, 250.0, 100.0))
+    assert "Mayoral CIL receipts (£ millions)" in context
+    assert "Financial summary" in context
+    cells = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Cycleway", "2"]], 1, "pdf_context",
+        unit_context=context, conflict_unit_context=context, table_context=context,
+    )
+    assert cells[1].row_label == "Mayoral CIL / Cycleway"
+    assert cells[1].unit_scale is None
