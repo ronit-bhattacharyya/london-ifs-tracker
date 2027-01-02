@@ -33,8 +33,7 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
         if record.get("compliance_status") == "missing_2025_26":
             continue
         url = f"https://fixture.invalid/{code}/synthetic.html"
-        rows = [f"Synthetic test source for {code}"]
-        table_rows = []
+        rows = []
         for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
             section = record[section_name]
             for key, value in list(section.items()):
@@ -63,15 +62,14 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
             if not pot.get("lat") and not pot.get("lon"):
                 label += f" fixture row {index + 1}"
-            amount = f"£{float(pot['amount_gbp']):,.2f}"
-            citation.update(source_url=url, page_number=1, table_id="synthetic-pots", col_header="Amount", raw_cell_text=amount, table_ref="Synthetic fixture table", verbatim_row_label=label)
+            citation.update(source_url=url, page_number=1, table_id="synthetic-pots", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
             pot["source_table_type"] = {
                 "unallocated": "remaining_balance", "allocated_unspent": "remaining_balance",
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
                 "unverified": "gross_allocation",
             }[pot["status"]]
-            table_rows.append(f"<tr><td>{html.escape(label)}</td><td>{amount}</td></tr>")
-        content = ("<html><body>" + "".join(f"<p>{html.escape(row)}</p>" for row in rows) + "<table id='synthetic-pots'><tr><th>Project</th><th>Amount</th></tr>" + "".join(table_rows) + "</table></body></html>").encode()
+            rows.append(f"<tr><td>{html.escape(label)}</td><td>£{float(pot['amount_gbp']):,.2f}</td></tr>")
+        content = ("<html><body><table id='synthetic-pots'><tr><th>Project</th><th>Amount</th></tr>" + "".join(rows) + "</table></body></html>").encode()
         doc = raw_dir / code / "synthetic.html"
         doc.parent.mkdir()
         doc.write_bytes(content)

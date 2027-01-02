@@ -1101,7 +1101,7 @@ def validate_record(
         subpage_urls = manifest_entry_for_lpa.get("subpage_urls") if isinstance(manifest_entry_for_lpa, dict) else None
         manifest_subpage_urls = {_source_url_key(url, include_query=False, protect_trailing_slash=True) for url in subpage_urls if isinstance(url, str)} if isinstance(subpage_urls, list) else set()
         raw_paths_by_url: dict[str, Path] = {}
-        cells_cache: dict[tuple[Path, str], list[Any]] = {}
+        cells_cache: dict[tuple[Path, str, str], list[Any]] = {}
 
         def _register_source_url(source_url: str, source_entry: tuple[str, dict[int | str, str]], raw_path: Path, *, bundled_page: bool = False, manifest_source: bool = False) -> None:
             if not source_url:
@@ -1359,21 +1359,17 @@ def validate_record(
                     )
 
             col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
-            doc_path = raw_paths_by_url.get(_source_url_key(src_url))
-            if not is_derived and doc_path is not None:
-                p_ints_opt = None if "all" in page_map else _parse_cited_page_numbers(pnum)
-                ckey = (doc_path, str(pnum))
+            if not is_derived and not all((col_hdr, table_id, raw_cell_text)):
+                emit_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
+            elif not is_derived and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
+                ckey = (doc_path, str(pnum), _source_url_key(src_url))
                 if ckey not in cells_cache:
-                    cells_cache[ckey] = load_cells_for_document(doc_path, ft, pages=p_ints_opt)
-                cell_refs = (col_hdr, table_id, raw_cell_text)
-                if (any(v is not None for v in cell_refs) or cells_cache[ckey]) and not all(cell_refs):
-                    emit_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
-                elif all(cell_refs):
-                    ok_cell, _, cell_msg = verify_cell_citation(
-                        float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
-                    )
-                    if not ok_cell:
-                        emit_audit(f"[H1.2] {path}: {cell_msg}")
+                    cells_cache[ckey] = _tc.extract_html_table_cells(page_map["html"]) if ft == "html" else load_cells_for_document(doc_path, ft, pages=None if "all" in page_map else _parse_cited_page_numbers(pnum))
+                ok_cell, _, cell_msg = verify_cell_citation(
+                    float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
+                )
+                if not ok_cell:
+                    emit_audit(f"[H1.2] {path}: {cell_msg}")
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():

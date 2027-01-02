@@ -16,7 +16,7 @@ def _page(url: str, text: str) -> str:
 
 
 def _bundle() -> str:
-    return f"<!-- PAGE: income ({A}) -->" + _page(A, "income £111") + f"<!-- PAGE: retained ({B}) -->" + _page(B, "retained £222")
+    return f"<!-- PAGE: income ({A}) -->" + _page(A, "<table id='income-table'><tr><th>Row</th><th>Amount (£)</th></tr><tr><td>Demand notices issued</td><td>£111</td></tr></table>") + f"<!-- PAGE: retained ({B}) -->" + _page(B, "retained £222; income £111")
 
 
 @pytest.mark.parametrize("broken", [
@@ -45,7 +45,7 @@ def test_strict_audit_requires_manifest_hash_and_correct_bundled_page(tmp_path: 
         "source_documents": [source], "reconciliation_checks": {}, "s106_schedule_2_para_3": {},
         "cil_schedule_2_para_1": {"para_1a_demand_notices_issued": {
             "amount_gbp": 111, "reporting_basis": "in_year", "excludes_mayoral_cil": True,
-            "citation": {"source_url": A, "page_number": "income", "verbatim_row_label": "income"},
+            "citation": {"source_url": A, "page_number": "income", "verbatim_row_label": "Demand notices issued", "table_id": "income-table", "col_header": "Amount (£)", "raw_cell_text": "£111"},
         }}, "transport_and_active_travel_pots": [],
     }
     manifest = {"E09000033": dict(source, status="downloaded", bytes_written=len(content), final_url=ROOT, subpage_urls=[A, B])}
@@ -54,7 +54,7 @@ def test_strict_audit_requires_manifest_hash_and_correct_bundled_page(tmp_path: 
     wrong_page = copy.deepcopy(record)
     wrong_page["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]["source_url"] = B
     ok, errors, _ = validate_record(wrong_page, raw_dir=raw, manifest=manifest, audit_strict=True)
-    assert not ok and any("not found verbatim" in error for error in errors)
+    assert not ok and any("cited HTML anchor 'income' not found" in error for error in errors)
     lowercase_bundle = raw / "E09000033" / "lowercase.html"
     lowercase_bundle.write_text(_bundle().replace("<!-- PAGE:", "<!-- page:"), encoding="utf-8")
     lowercase_source = dict(source, local_path="raw/E09000033/lowercase.html")
