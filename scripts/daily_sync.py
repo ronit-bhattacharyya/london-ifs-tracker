@@ -664,7 +664,7 @@ def isolate_discrepant_lpas(parsed_dir: Path, schema_path: Path, raw_dir: Path) 
     return isolated_count
 
 
-def main() -> int:
+def _run_daily_sync() -> int:
     parser = argparse.ArgumentParser(description="Daily LCC Developer Cash sync + gated index promotion")
     parser.add_argument("--parsed-dir", default="parsed", type=str)
     parser.add_argument(
@@ -922,6 +922,47 @@ def main() -> int:
         recover_pending_changelog(prod_db, changelog_path, pending_changelog_path, data_dir / "last_eval_report.json")
         print(f"\nSUCCESS: Promoted {staging_db.name} -> {prod_db.name}. Changelog updated.")
     return 0
+
+
+def main() -> int:
+    """Record whether a production refresh completed; staging-only runs stay isolated."""
+    if any(argument in {"--no-promote", "--help", "-h"} for argument in sys.argv[1:]):
+        return _run_daily_sync()
+
+    started_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    refresh_id = uuid.uuid4().hex
+    status_path = REPO_ROOT / "data" / "last_refresh_status.json"
+    atomic_write_json(status_path, {
+        "refresh_id": refresh_id,
+        "status": "running",
+        "started_at_utc": started_at,
+    })
+    try:
+        result = _run_daily_sync()
+    except BaseException as exc:
+        status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "failed"
+        try:
+            atomic_write_json(status_path, {
+                "refresh_id": refresh_id,
+                "status": status,
+                "started_at_utc": started_at,
+                "finished_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "failure_type": type(exc).__name__,
+            })
+        except OSError:
+            pass
+        raise
+    if result == 0:
+        try:
+            atomic_write_json(status_path, {
+                "refresh_id": refresh_id,
+                "status": "completed",
+                "started_at_utc": started_at,
+                "finished_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+            })
+        except OSError as exc:
+            print(f"WARNING: refresh completed but status could not be recorded ({type(exc).__name__}).")
+    return result
 
 
 if __name__ == "__main__":

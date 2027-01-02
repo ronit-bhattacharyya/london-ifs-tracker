@@ -39,6 +39,7 @@ from retrieval_engine import LCCRetrievalEngine, _deadline_state, months_until  
 
 DB_PATH = Path(os.environ.get("LCC_DB_PATH", str(REPO_ROOT / "data" / "lcc_search.db")))
 CHANGELOG_PATH = REPO_ROOT / "data" / "daily_changelog.json"
+REFRESH_STATUS_PATH = REPO_ROOT / "data" / "last_refresh_status.json"
 FOI_DRAFTS_DIR = REPO_ROOT / "data" / "foi_drafts"
 GITHUB_ISSUES_NEW_URL = "https://github.com/ronit-bhattacharyya/london-ifs-tracker/issues/new"
 _FOI_CHECK_RE = re.compile(
@@ -880,6 +881,12 @@ def map_data(include_unverified: bool = False):
 
 @app.get("/api/changes")
 def daily_changes():
-    if not CHANGELOG_PATH.exists():
-        return {"runs": []}
-    return {"runs": json.loads(CHANGELOG_PATH.read_text(encoding="utf-8"))}
+    runs = json.loads(CHANGELOG_PATH.read_text(encoding="utf-8")) if CHANGELOG_PATH.exists() else []
+    refresh_status = None
+    if REFRESH_STATUS_PATH.exists():
+        try:
+            parsed_status = json.loads(REFRESH_STATUS_PATH.read_text(encoding="utf-8"))
+            refresh_status = parsed_status if isinstance(parsed_status, dict) else {"status": "unknown"}
+        except (OSError, json.JSONDecodeError):
+            refresh_status = {"status": "unknown"}
+    return {"runs": runs, "refresh_status": refresh_status}
