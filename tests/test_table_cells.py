@@ -47,6 +47,8 @@ def test_parse_cell_amount_keeps_exact_decimal_values() -> None:
     assert all(table_cells.parse_cell_amount(raw) == expected for raw, expected in cases)
     assert table_cells.parse_cell_amount("nil") == Decimal(0)
     assert table_cells.parse_cell_amount("250.000", decimal_places=3) == Decimal("250")
+    assert table_cells.parse_cell_amount("250.0000", decimal_places=3) == Decimal("250")
+    assert table_cells.parse_cell_amount("250.0001", decimal_places=3) == Decimal("250.0001")
 
     invalid = ("", "none", "N/A", "n/a text", "-", "–", "—", "£2.99m", "£1,2,3", "£1.234", "1.234.567", "935.598.96", "££100", "1£2", "(-£100)")
     assert all(table_cells.parse_cell_amount(raw) is None for raw in invalid)
@@ -96,11 +98,13 @@ def test_table_units_and_layouts_fail_closed() -> None:
 
     exact_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)]
     precise_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "1.001", unit_scale=1000)]
+    extra_precision_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250.0000", unit_scale=1000)]
     large_value_cells = [
         table_cells.TableCell("all", "large", 1, 1, "Precise", "Amount (£)", "9007199254740992")
     ]
     assert not table_cells.verify_cell_citation(250000, "Cycleway", exact_scale_cells, col_header="Unspent", table_id="scaled")[0]
     assert table_cells.verify_cell_citation(1001, "Cycleway", precise_scale_cells, col_header="Unspent", table_id="scaled")[0]
+    assert table_cells.verify_cell_citation(250000, "Cycleway", extra_precision_cells, col_header="Unspent", table_id="scaled")[0]
     assert not table_cells.verify_cell_citation(
         9007199254740993, "Precise", large_value_cells, col_header="Amount (£)", table_id="large"
     )[0]
@@ -113,6 +117,19 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells._grid_to_cells(
         [["Row", "Amount (£)"], ["Amount in £000s", ""], ["Cycleway", "250.000"]], "all", "conflict"
     )[1].unit_scale is None
+    thousands_cells = table_cells._grid_to_cells(
+        [["Row", "Amount (£k)"], ["Cycleway", "250.000"]], "all", "thousands_k"
+    )
+    assert thousands_cells[1].unit_scale == 1000
+    assert table_cells.verify_cell_citation(
+        250000, "Cycleway", thousands_cells, col_header="Amount (£k)", table_id="thousands_k"
+    )[0]
+    unscaled_k_cells = table_cells._grid_to_cells(
+        [["Row", "Amount (£k)"], ["Cycleway", "250"]], "all", "unscaled_k"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", unscaled_k_cells, col_header="Amount (£k)", table_id="unscaled_k"
+    )[0]
 
     section_cases = (
         ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Cycleway", 250),
@@ -143,6 +160,13 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "<tr><th scope='row'>Cycleway</th><td>250.000</td></tr></table>"
     )
     assert table_cells.verify_cell_citation(250000, "Cycleway", caption, col_header="Unspent", table_id="caption")[0]
+    merged_caption = table_cells.extract_html_table_cells(
+        "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
+        "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", merged_caption, col_header="Amount (£)", table_id="merged_caption"
+    )[0]
     assert not table_cells.verify_cell_citation(
         2990000, "Cycleway", table_cells._grid_to_cells([["Row", "Amount (£m)"], ["Cycleway", "2.99"]], "all", "m"),
         col_header="Amount (£m)", table_id="m",
@@ -172,22 +196,33 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert share[1].unit_scale == 1
 
 
-def test_docx_cells_are_not_verified_without_rendered_page_provenance(tmp_path: Path) -> None:
+def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
     path, doc = tmp_path / "ifs.docx", Document()
     table = doc.add_table(rows=2, cols=2)
     table.cell(0, 0).text, table.cell(0, 1).text = "Row", "Retained Balance"
     table.cell(1, 0).text, table.cell(1, 1).text = "Strategic CIL Cycling", "£125,000.00"
+    doc.add_page_break()
+    second_table = doc.add_table(rows=2, cols=2)
+    second_table.cell(0, 0).text, second_table.cell(0, 1).text = "Row", "Amount (£)"
+    second_table.cell(1, 0).text, second_table.cell(1, 1).text = "Cycleway", "£250.00"
     doc.add_table(rows=1, cols=2).cell(0, 0).merge(doc.tables[-1].cell(0, 1)).text = "£100"
     doc.save(str(path))
 
     cells = table_cells.extract_docx_table_cells(path)
-    assert cells[0].page_number == "all"
-    assert not any(cell.table_id == "docx_t2" for cell in cells)
+    assert {cell.page_number for cell in cells if cell.table_id == "docx_t1"} == {1}
+    assert {cell.page_number for cell in cells if cell.table_id == "docx_t2"} == {2}
+    assert not any(cell.table_id == "docx_t3" for cell in cells)
+    page_1_cells = table_cells.load_cells_for_document(path, "docx", [1])
+    page_2_cells = table_cells.load_cells_for_document(path, "docx", [2])
+    assert {cell.table_id for cell in page_1_cells} == {"docx_t1"}
+    assert {cell.table_id for cell in page_2_cells} == {"docx_t2"}
     assert table_cells.verify_cell_citation(
-        125000, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1"
+        125000, "Strategic CIL Cycling", page_1_cells, col_header="Retained Balance", table_id="docx_t1"
     )[0]
-    assert not table_cells.load_cells_for_document(path, "docx")
-    assert not table_cells.load_cells_for_document(path, "docx", [1])
+    assert not table_cells.verify_cell_citation(
+        125000, "Strategic CIL Cycling", page_2_cells, col_header="Retained Balance", table_id="docx_t1"
+    )[0]
+    assert table_cells.verify_cell_citation(250, "Cycleway", page_2_cells, col_header="Amount (£)", table_id="docx_t2")[0]
 
 
 def test_pdf_extraction_verifies_a_cell_and_reads_units_from_page_title(tmp_path: Path) -> None:

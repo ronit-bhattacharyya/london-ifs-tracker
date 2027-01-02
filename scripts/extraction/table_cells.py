@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
@@ -43,7 +43,7 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> De
         negative, norm = True, stripped[1:].strip()
     else:
         norm = stripped
-    pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places}}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
+    pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places},}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
     return ((-1 if negative else 1) * Decimal(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
 
 
@@ -102,15 +102,47 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
     return out
 
 
-def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
+def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) -> list[TableCell]:
     from docx import Document
-    doc, out = Document(str(file_path)), []
-    for t_idx, tbl in enumerate(doc.tables):
+    from docx.oxml.ns import qn
+    from docx.table import Table
+
+    doc, out, page_number, previous_explicit_break = Document(str(file_path)), [], 1, False
+
+    def advance_page_state(element: Any) -> bool:
+        nonlocal page_number, previous_explicit_break
+        has_page_break = False
+        for node in element.iter():
+            if node.tag == qn("w:br") and node.get(qn("w:type")) == "page":
+                page_number += 1
+                previous_explicit_break, has_page_break = True, True
+            elif node.tag == qn("w:lastRenderedPageBreak"):
+                if not previous_explicit_break:
+                    page_number += 1
+                previous_explicit_break, has_page_break = False, True
+            elif node.tag == qn("w:t") and node.text and node.text.strip():
+                previous_explicit_break = False
+        return has_page_break
+
+    table_index = 0
+    for block in doc.element.body:
+        if block.tag == qn("w:p"):
+            advance_page_state(block)
+            continue
+        if block.tag != qn("w:tbl"):
+            continue
+        table_index += 1
+        table_page, has_page_break = page_number, advance_page_state(block)
+        if has_page_break:
+            continue
+        tbl = Table(block, doc)
         if any(c._tc.tcPr is not None and (c._tc.tcPr.gridSpan is not None or c._tc.tcPr.vMerge is not None) for r in tbl.rows for c in r.cells):
+            continue
+        if pages is not None and table_page not in set(pages):
             continue
         prev = tbl._tbl.getprevious()
         ctx = "".join(prev.itertext()).strip() if prev is not None and prev.tag.endswith("}p") else ""
-        out.extend(_grid_to_cells([[c.text for c in r.cells] for r in tbl.rows], "all", f"docx_t{t_idx + 1}", unit_context=ctx))
+        out.extend(_grid_to_cells([[c.text for c in r.cells] for r in tbl.rows], table_page, f"docx_t{table_index}", unit_context=ctx))
     return out
 
 
@@ -129,7 +161,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
             if spanned and not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1":
                 nxt: list[Any] = next((r.find_all(["th", "td"], recursive=False) for r in trs[idx + 1:] if r.find_all(["th", "td"], recursive=False)), [])
                 if any(c.name == "th" for c in nxt):
-                    title_ctx = cols[0].get_text(" ", strip=True)
+                    title_ctx = " ".join(filter(None, (title_ctx, cols[0].get_text(" ", strip=True))))
                     continue
             if spanned or (any(c.name == "th" for c in cols) and (not rows or all(c.name == "th" for c in cols)) and (header_rows := header_rows + 1) > 1):
                 rows = []
@@ -166,7 +198,7 @@ def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | 
     if ft == "pdf":
         return extract_pdf_table_cells(file_path, pages=pages)
     if ft == "docx":
-        return []  # DOCX tables have no reliable rendered page placement, so fail closed.
+        return extract_docx_table_cells(file_path, pages=pages)
     if ft == "html":
         return extract_html_table_cells(file_path.read_text(encoding="utf-8", errors="replace"))
     return []
