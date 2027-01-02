@@ -263,6 +263,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
         100, "Cycleway", paired_headers, col_header="Mayoral CIL (£)", table_id="paired_headers",
         expected_funding_stream="Borough_CIL",
     )[0]
+    contradictory_caption = table_cells._grid_to_cells(
+        [["Project", "Borough CIL (£)"], ["Cycleway", "250"]], "all", "contradictory_caption",
+        table_context="Mayoral CIL receipts",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", contradictory_caption, col_header="Borough CIL (£)", table_id="contradictory_caption",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     ncil_context = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Cycleway", "250"]], "all", "ncil_context",
         table_context="NCIL allocation",
@@ -273,6 +281,17 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[0]
     assert not table_cells.verify_cell_citation(
         250, "Cycleway", ncil_context, col_header="Amount (£)", table_id="ncil_context",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    ncil_row = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Neighbourhood CIL receipts", "250"]], "all", "ncil_row"
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Neighbourhood CIL receipts", ncil_row, col_header="Amount (£)", table_id="ncil_row",
+        expected_funding_stream="Neighbourhood_CIL",
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        250, "Neighbourhood CIL receipts", ncil_row, col_header="Amount (£)", table_id="ncil_row",
         expected_funding_stream="Borough_CIL",
     )[0]
     tfl_context = table_cells._grid_to_cells(
@@ -332,6 +351,13 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )
     assert not table_cells.verify_cell_citation(
         250, "2024/25 cumulative receipts", row_period, col_header="Amount (£)", table_id="row_period",
+        reporting_basis="in_year", expected_reporting_year="2025/26",
+    )[0]
+    middle_row_period = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["CIL receipts 2024/25", "250"]], "all", "middle_row_period"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "CIL receipts 2024/25", middle_row_period, col_header="Amount (£)", table_id="middle_row_period",
         reporting_basis="in_year", expected_reporting_year="2025/26",
     )[0]
     project_named_year = table_cells._grid_to_cells(
@@ -496,6 +522,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
         status="unallocated", source_table_type="remaining_balance",
     )
     assert not ok_context and "conflicts with reported" in context_msg
+    allocated_cells = table_cells._grid_to_cells(
+        [["Project", "Allocated (£)"], ["Cycleway", "250"]], "all", "allocated_mismatch"
+    )
+    ok_allocated, _, allocated_msg = table_cells.verify_cell_citation(
+        250, "Cycleway", allocated_cells, col_header="Allocated (£)", table_id="allocated_mismatch",
+        status="unallocated", source_table_type="remaining_balance",
+    )
+    assert not ok_allocated and "conflicts with reported" in allocated_msg
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",

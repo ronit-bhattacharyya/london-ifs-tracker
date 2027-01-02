@@ -13,7 +13,6 @@ _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:0{3}\s*,\s*0{3}|1\s*,\s*000\s*,\s*00
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|mcil\d?|crossrail|elizabeth\s+line|tfl|s106|s278)\b", re.I)
-_TABLE_HEADER_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?)\b", re.I)
 _TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b|\b(?:cumulative|in[\s-]year|year[\s-]to[\s-]date|prior[\s-]year|previous[\s-]year|year\s+ended)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
@@ -24,6 +23,7 @@ _POT_SPEND_HDR_RE = re.compile(r"\b(?:spent|spend|expenditure|payments?|paid)\b"
 _POT_BALANCE_HDR_RE = re.compile(r"\b(?:remaining|unspent|balance|available)\b", re.I)
 _POT_RECEIPT_HDR_RE = re.compile(r"\b(?:receipts?|received|income)\b", re.I)
 _POT_SECURED_HDR_RE = re.compile(r"\bsecured\b", re.I)
+_POT_ALLOCATED_HDR_RE = re.compile(r"\b(?:allocated|allocation|committed|commitment)\b", re.I)
 _POT_ALLOCATED_NOT_SPENT_RE = re.compile(r"\ballocated\s+not\s+spent\b", re.I)
 _PERIOD_CURRENT_RE = re.compile(r"\b(?:in[\s-]year|during\s+\d{4}/\d{2}|this\s+year|year\s+ended)\b", re.I)
 _PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date)\b", re.I)
@@ -105,12 +105,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             return []
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
-            header_qualifiers = list(dict.fromkeys(
-                match.group(0)
-                for pattern in (_TABLE_HEADER_QUALIFIER_RE, _TABLE_PERIOD_RE)
-                for match in pattern.finditer(hdr)
-            ))
-            cell_context = " ".join(filter(None, (table_context, " ".join(header_qualifiers))))
+            cell_context = table_context
             row_label = first
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
             cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label), cell_context))
@@ -305,12 +300,20 @@ def _column_semantic_conflict(
     balance = bool(_POT_BALANCE_HDR_RE.search(semantic_context))
     receipt = bool(_POT_RECEIPT_HDR_RE.search(semantic_context))
     secured = bool(_POT_SECURED_HDR_RE.search(semantic_context))
+    allocated = bool(_POT_ALLOCATED_HDR_RE.search(semantic_context))
     allocated_not_spent = bool(_POT_ALLOCATED_NOT_SPENT_RE.search(semantic_context))
     status_key = (status or "").casefold()
     source_key = (source_table_type or "").casefold()
     basis_key = (reporting_basis or "").casefold()
-    row_has_period_context = bool(_PERIOD_CURRENT_RE.search(row_label) or _PERIOD_CUMULATIVE_RE.search(row_label)) or bool(
-        re.match(r"\s*(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b", row_label)
+    row_has_year = bool(re.search(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b", row_label))
+    row_has_yearly_measure = bool(re.search(
+        r"\b(?:receipts?|received|income|spent|spend|expenditure|balance|unspent|allocated|allocation|retained|secured)\b",
+        row_label, re.I,
+    ))
+    row_has_period_context = (
+        bool(_PERIOD_CURRENT_RE.search(row_label) or _PERIOD_CUMULATIVE_RE.search(row_label))
+        or bool(re.match(r"\s*(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b", row_label))
+        or (row_has_year and row_has_yearly_measure and not re.search(r"\bfunded\s+in\s+(?:19|20)\d{2}\b", row_label, re.I))
     )
     period_context = " ".join(filter(None, (col_header, table_context, row_label if row_has_period_context else "")))
 
@@ -318,7 +321,7 @@ def _column_semantic_conflict(
         status_key in {"unallocated", "allocated_unspent"}
         and spent
         and not (status_key == "allocated_unspent" and allocated_not_spent)
-    ) or (status_key == "unallocated" and allocated_not_spent)
+    ) or (status_key == "unallocated" and (allocated or allocated_not_spent))
     conflict = conflict or (status_key == "spent_in_year" and (balance or secured or receipt))
     conflict = conflict or (status_key == "secured_not_received" and (spent or balance))
     conflict = conflict or (source_key == "remaining_balance" and (spent or receipt) and not allocated_not_spent)
@@ -332,13 +335,22 @@ def _column_semantic_conflict(
         r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line|s\s*106|borough(?:\s+cil)?|"
         r"neighbourhood\s+cil|ncil|s\s*278|tfl(?:\s+(?:cil|levy))?)\b", col_header, re.I,
     ))
-    qualifier_context = col_header if header_has_source else table_context
+    table_markers = (
+        bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", table_context, re.I)),
+        bool(re.search(r"\bs\s*106\b", table_context, re.I)),
+        bool(re.search(r"\bborough\s+cil\b", table_context, re.I)),
+        bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", table_context, re.I)),
+        bool(re.search(r"\bs\s*278\b", table_context, re.I)),
+        bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", table_context, re.I)),
+    )
+    table_marker_count = sum(table_markers)
+    qualifier_context = f"{col_header} {table_context}" if not header_has_source or table_marker_count == 1 else col_header
     row_qualifier_context = f"{qualifier_context} {row_label}"
     has_mayoral = bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", row_qualifier_context, re.I))
     has_s106 = bool(re.search(r"\bs\s*106\b", row_qualifier_context, re.I))
     has_borough_cil = bool(re.search(r"\bborough\s+cil\b", row_qualifier_context, re.I))
-    has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", qualifier_context, re.I))
-    has_s278 = bool(re.search(r"\bs\s*278\b", qualifier_context, re.I))
+    has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", row_qualifier_context, re.I))
+    has_s278 = bool(re.search(r"\bs\s*278\b", row_qualifier_context, re.I))
     has_tfl = bool(
         re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", qualifier_context, re.I)
         or re.search(r"\btfl\s+(?:cil|levy|pass[\s-]?through|remittance)\b", row_label, re.I)
