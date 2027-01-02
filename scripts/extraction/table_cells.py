@@ -12,7 +12,7 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?!\s*,\s
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:0{3}\s*,\s*0{3}|1\s*,\s*000\s*,\s*000)(?:['’]?s)?\b|(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
-_UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
+_UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|mcil\d?|crossrail|elizabeth\s+line|tfl|s106|s278)\b", re.I)
 _TABLE_HEADER_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?)\b", re.I)
 _TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b|\b(?:cumulative|in[\s-]year|year[\s-]to[\s-]date|prior[\s-]year|previous[\s-]year|year\s+ended)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
@@ -309,7 +309,10 @@ def _column_semantic_conflict(
     status_key = (status or "").casefold()
     source_key = (source_table_type or "").casefold()
     basis_key = (reporting_basis or "").casefold()
-    period_context = f"{col_header} {table_context}"
+    row_has_period_context = bool(_PERIOD_CURRENT_RE.search(row_label) or _PERIOD_CUMULATIVE_RE.search(row_label)) or bool(
+        re.match(r"\s*(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b", row_label)
+    )
+    period_context = " ".join(filter(None, (col_header, table_context, row_label if row_has_period_context else "")))
 
     conflict = (
         status_key in {"unallocated", "allocated_unspent"}
@@ -336,7 +339,10 @@ def _column_semantic_conflict(
     has_borough_cil = bool(re.search(r"\bborough\s+cil\b", row_qualifier_context, re.I))
     has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", qualifier_context, re.I))
     has_s278 = bool(re.search(r"\bs\s*278\b", qualifier_context, re.I))
-    has_tfl = bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", qualifier_context, re.I))
+    has_tfl = bool(
+        re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", qualifier_context, re.I)
+        or re.search(r"\btfl\s+(?:cil|levy|pass[\s-]?through|remittance)\b", row_label, re.I)
+    )
     stream_conflict = (
         (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278))
         or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278 or has_tfl))

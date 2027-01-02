@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 import scripts.extract_and_validate as validator_module
-from scripts.extract_and_validate import extract_docx_pages_with_table_breaks, main
+from scripts.extract_and_validate import _expected_funding_stream_for_raw, extract_docx_pages_with_table_breaks, main
 from scripts.publication_provenance import is_verified_main_ifs_source
 from scripts.extract_and_validate import validate_record as _validate_record
 
@@ -51,6 +51,15 @@ def publication_raw_dir(tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def use_synthetic_publication_sources(publication_raw_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(validator_module, "DEFAULT_RAW_DIR", publication_raw_dir)
+
+
+def test_raw_expected_funding_stream_respects_ncil_and_headline_fields() -> None:
+    assert _expected_funding_stream_for_raw({}, "cil.para_1l_iii_retained_in_year_ncil") == "Neighbourhood_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.para_1l_iv_retained_prior_ncil") == "Neighbourhood_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.mayoral_cil_excluded_gbp") == "Mayoral_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.para_1b_receipts_in_year") == "Borough_CIL"
+    assert _expected_funding_stream_for_raw({}, "s106.para_3f_spent_in_year") == "S106"
+    assert _expected_funding_stream_for_raw({"funding_stream": "S278"}, "pot[0]") == "S278"
 
 
 def _money(

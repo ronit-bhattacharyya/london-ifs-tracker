@@ -672,6 +672,21 @@ def _derived_formula(note: str) -> tuple[list[float], float] | None:
     return values, stated_result
 
 
+def _expected_funding_stream_for_raw(obj: dict[str, Any], path: str) -> str | None:
+    explicit = obj.get("funding_stream")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    if path in {"cil.para_1l_iii_retained_in_year_ncil", "cil.para_1l_iv_retained_prior_ncil"}:
+        return "Neighbourhood_CIL"
+    if path == "cil.mayoral_cil_excluded_gbp":
+        return "Mayoral_CIL"
+    if path.startswith("cil."):
+        return "Borough_CIL"
+    if path.startswith("s106."):
+        return "S106"
+    return None
+
+
 def validate_record(
     data: dict[str, Any],
     schema: dict[str, Any] | None = None,
@@ -1281,14 +1296,7 @@ def validate_record(
             pnum = cit.get("page_number")
             lbl = str(cit.get("verbatim_row_label") or "")
 
-            expected_stream = obj.get("funding_stream")
-            if not expected_stream:
-                if path == "cil.mayoral_cil_excluded_gbp":
-                    expected_stream = "Mayoral_CIL"
-                elif path.startswith("cil."):
-                    expected_stream = "Borough_CIL"
-                elif path.startswith("s106."):
-                    expected_stream = "S106"
+            expected_stream = _expected_funding_stream_for_raw(obj, path)
 
             if not src_url or pnum in (None, "") or not lbl:
                 emit_raw_audit(f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label")

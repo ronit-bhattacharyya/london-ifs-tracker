@@ -263,6 +263,18 @@ def test_table_units_and_layouts_fail_closed() -> None:
         100, "Cycleway", paired_headers, col_header="Mayoral CIL (£)", table_id="paired_headers",
         expected_funding_stream="Borough_CIL",
     )[0]
+    ncil_context = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Cycleway", "250"]], "all", "ncil_context",
+        table_context="NCIL allocation",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Cycleway", ncil_context, col_header="Amount (£)", table_id="ncil_context",
+        expected_funding_stream="Neighbourhood_CIL",
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", ncil_context, col_header="Amount (£)", table_id="ncil_context",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     tfl_context = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Cycleway", "250"]], "all", "tfl_context",
         table_context="TfL CIL receipts",
@@ -278,11 +290,26 @@ def test_table_units_and_layouts_fail_closed() -> None:
         250, "Cycleway", tfl_column, col_header="TfL CIL (£)", table_id="tfl_column",
         expected_funding_stream="Borough_CIL",
     )[0]
+    tfl_row = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["TfL CIL remittance", "250"]], "all", "tfl_row"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "TfL CIL remittance", tfl_row, col_header="Amount (£)", table_id="tfl_row",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     tfl_project = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["TfL transport works", "250"]], "all", "tfl_project"
     )
     assert table_cells.verify_cell_citation(
         250, "TfL transport works", tfl_project, col_header="Amount (£)", table_id="tfl_project",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    mcil_unit_section = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Amounts in GBP – MCIL2", ""], ["Receipts", "250"]],
+        "all", "mcil_unit_section",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Receipts", mcil_unit_section, col_header="Amount (£)", table_id="mcil_unit_section",
         expected_funding_stream="Borough_CIL",
     )[0]
     period_caption = table_cells._grid_to_cells(
@@ -299,6 +326,21 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert not table_cells.verify_cell_citation(
         250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption",
         reporting_basis="cumulative", expected_reporting_year="2025/26",
+    )[0]
+    row_period = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["2024/25 cumulative receipts", "250"]], "all", "row_period"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "2024/25 cumulative receipts", row_period, col_header="Amount (£)", table_id="row_period",
+        reporting_basis="in_year", expected_reporting_year="2025/26",
+    )[0]
+    project_named_year = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Cycle Parking 2021/22 (Funded In 2026)", "250"]],
+        "all", "project_named_year",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "Cycle Parking 2021/22 (Funded In 2026)", project_named_year, col_header="Amount (£)",
+        table_id="project_named_year", reporting_basis="cumulative", expected_reporting_year="2025/26",
     )[0]
     current_period = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "current_period",
