@@ -882,11 +882,48 @@ def map_data(include_unverified: bool = False):
 @app.get("/api/changes")
 def daily_changes():
     runs = json.loads(CHANGELOG_PATH.read_text(encoding="utf-8")) if CHANGELOG_PATH.exists() else []
+    if not isinstance(runs, list):
+        runs = []
+
+    def run_timestamp(run: Any) -> float:
+        if not isinstance(run, dict):
+            return float("-inf")
+        raw = run.get("run_at_utc") or run.get("promoted_at_utc") or run.get("timestamp_utc") or run.get("built_at_utc")
+        if not isinstance(raw, str):
+            return float("-inf")
+        try:
+            parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return parsed.timestamp()
+        except (OverflowError, OSError, ValueError):
+            return float("-inf")
+
+    runs = sorted(runs, key=run_timestamp, reverse=True)
+
     refresh_status = None
-    if REFRESH_STATUS_PATH.exists():
+    runtime_status = os.environ.get("LCC_REFRESH_STATUS")
+    if runtime_status and runtime_status not in {"running", "completed", "failed", "interrupted"}:
+        refresh_status = {"status": "unknown", "reason": "invalid_runtime_status"}
+    elif runtime_status:
+        refresh_status = {"status": runtime_status}
+        if os.environ.get("LCC_REFRESH_STATUS_SOURCE") == "scheduled_workflow":
+            refresh_status["source"] = "scheduled_workflow"
+        for environment_key, status_key in (
+            ("LCC_REFRESH_STARTED_AT_UTC", "started_at_utc"),
+            ("LCC_REFRESH_FINISHED_AT_UTC", "finished_at_utc"),
+        ):
+            value = os.environ.get(environment_key)
+            if value:
+                refresh_status[status_key] = value
+        if runtime_status == "failed":
+            failure_type = os.environ.get("LCC_REFRESH_FAILURE_TYPE", "ScheduledWorkflowFailure")
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", failure_type):
+                refresh_status["failure_type"] = failure_type
+    elif REFRESH_STATUS_PATH.exists():
         try:
             parsed_status = json.loads(REFRESH_STATUS_PATH.read_text(encoding="utf-8"))
             refresh_status = parsed_status if isinstance(parsed_status, dict) else {"status": "unknown"}
         except (OSError, json.JSONDecodeError):
-            refresh_status = {"status": "unknown"}
+            refresh_status = {"status": "unknown", "reason": "unreadable"}
     return {"runs": runs, "refresh_status": refresh_status}

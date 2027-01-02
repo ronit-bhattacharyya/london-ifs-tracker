@@ -949,8 +949,11 @@ def main() -> int:
                 "finished_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "failure_type": type(exc).__name__,
             })
-        except OSError:
-            pass
+        except OSError as status_error:
+            print(
+                f"WARNING: refresh failed and status could not be recorded ({type(status_error).__name__}).",
+                file=sys.stderr,
+            )
         raise
     if result == 0:
         try:

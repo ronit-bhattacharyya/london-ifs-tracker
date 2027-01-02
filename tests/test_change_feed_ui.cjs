@@ -8,6 +8,7 @@ function setup(boroughs = []) {
   const source = html.match(/<script>\s*([\s\S]*?)<\/script>/i)[1];
   const script = source.slice(0, source.lastIndexOf('    (async () => {'));
   const elements = {};
+  const warnings = [];
   const get = (id) => (elements[id] ||= {
     value: '', innerHTML: '', textContent: '', dataset: {}, hidden: false, events: {},
     addEventListener(type, fn) { (this.events[type] ||= []).push(fn); },
@@ -15,11 +16,12 @@ function setup(boroughs = []) {
   const context = vm.createContext({
     document: { getElementById: get, createElement: () => get(`created-${Object.keys(elements).length}`), querySelectorAll: () => [] },
     fetch: async () => ({ ok: true, json: async () => ({ runs: [] }) }),
-    navigator: {}, window: { location: { origin: 'http://localhost' } }, setTimeout, console,
+    navigator: {}, window: { location: { origin: 'http://localhost' } }, setTimeout,
+    console: { warn: (...args) => warnings.push(args) },
   });
   vm.runInContext(script, context);
   vm.runInContext(`state.boroughs = ${JSON.stringify(boroughs)};`, context);
-  return { context, get, run: (code) => vm.runInContext(code, context) };
+  return { context, get, warnings, run: (code) => vm.runInContext(code, context) };
 }
 
 test('renders generic borough changes and current evidence links without claiming council activity', () => {
@@ -60,6 +62,20 @@ test('renders generic borough changes and current evidence links without claimin
   assert.doesNotMatch(ui.get('changelogBody').innerHTML, /Barking and Dagenham/);
 });
 
+test('warns about events whose authority code cannot be mapped by the selected borough filter', () => {
+  const ui = setup([{ lpa_code: 'E09000028', lpa_name: 'Southwark' }]);
+  ui.run(`state.changelog = ${JSON.stringify([{
+    run_at_utc: '2027-01-02T06:00:00+00:00', outcome: 'completed', gates_passed: true,
+    diff: { events: [{ lpa_code: 'E09000999', kind: 'coverage_changed' }] },
+  }])}; renderChangelog();`);
+  ui.get('changelogBoroughFilter').value = 'E09000028';
+  ui.run('renderChangelog();');
+
+  assert.match(ui.get('changelogBody').innerHTML, /not in the current borough list/);
+  assert.match(ui.get('changelogBody').innerHTML, /Review the unfiltered feed/);
+  assert.doesNotMatch(ui.get('changelogBody').innerHTML, /Tracker evidence coverage changed/);
+});
+
 test('separates an interrupted refresh from a completed no-change run', () => {
   const ui = setup();
   ui.run(`state.changelog = ${JSON.stringify([
@@ -98,6 +114,43 @@ test('does not call a refresh unchanged when its persisted status is unavailable
 
   assert.match(ui.get('changelogSummary').innerHTML, /Refresh status is unavailable/);
   assert.doesNotMatch(ui.get('changelogSummary').innerHTML, /No material change was recorded/);
+});
+
+test('does not infer no material change from a scheduled refresh without its change details', () => {
+  const ui = setup();
+  ui.run(`state.changelog = ${JSON.stringify([{
+    run_at_utc: '2027-01-01T06:00:00+00:00', outcome: 'completed', gates_passed: true,
+    diff: { events: [], compliance_transitions: [], identity_comparison_incomplete_lpas: [] },
+  }])}; state.refreshStatus = {
+    status: 'completed', source: 'scheduled_workflow', finished_at_utc: '2027-01-02T06:05:00+00:00'
+  }; renderChangelog();`);
+
+  assert.match(ui.get('changelogSummary').innerHTML, /latest scheduled refresh completed/);
+  assert.match(ui.get('changelogSummary').innerHTML, /no conclusion about its material changes can be made/);
+  assert.doesNotMatch(ui.get('changelogSummary').innerHTML, /No material change was recorded/);
+});
+
+test('shows that a compliance change has no verified transition when details are missing', () => {
+  const ui = setup([{ lpa_code: 'E09000028', lpa_name: 'Southwark' }]);
+  ui.run(`state.changelog = ${JSON.stringify([{
+    run_at_utc: '2027-01-02T06:00:00+00:00', outcome: 'completed', gates_passed: true,
+    diff: { events: [{ lpa_code: 'E09000028', kind: 'compliance_changed' }], compliance_transitions: [] },
+  }])}; renderChangelog();`);
+
+  assert.match(ui.get('changelogBody').innerHTML, /before-and-after coverage status is not available/);
+});
+
+test('logs fetch failures but lets rendering failures reach the operator console', async () => {
+  const ui = setup();
+  ui.context.fetch = async () => { throw new Error('network unavailable'); };
+  await ui.run('fetchChangelog()');
+  assert.match(ui.get('changelogSummary').textContent, /could not be loaded/);
+  assert.equal(ui.warnings.length, 1);
+  assert.match(ui.warnings[0][0], /Could not load change-feed data/);
+
+  ui.context.fetch = async () => ({ ok: true, json: async () => ({ runs: [] }) });
+  ui.run('renderChangelog = () => { throw new Error("render bug"); };');
+  await assert.rejects(ui.run('fetchChangelog()'), /render bug/);
 });
 
 test('shows legacy aggregate counts without assigning them to a borough or source row', () => {

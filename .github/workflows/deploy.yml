@@ -88,14 +88,25 @@ jobs:
   deploy-production:
     if: >-
       (
-        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
         (
-          github.event_name == 'workflow_run' &&
-          github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.head_branch == 'main' &&
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
           (
-            (github.event.workflow_run.name == 'CI: Lint, Typecheck, API Tests & Docker Build' && github.event.workflow_run.event == 'push') ||
-            (github.event.workflow_run.name == 'Daily LCC Developer Cash Refresh & Retrieval CI Gates' && github.event.workflow_run.event == 'schedule')
+            github.event_name == 'workflow_run' &&
+            github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.head_branch == 'main' &&
+            github.event.workflow_run.head_repository.full_name == github.repository &&
+            (
+              (github.event.workflow_run.name == 'CI: Lint, Typecheck, API Tests & Docker Build' && github.event.workflow_run.event == 'push') ||
+              (github.event.workflow_run.name == 'Daily LCC Developer Cash Refresh & Retrieval CI Gates' && github.event.workflow_run.event == 'schedule')
+            )
+          ) ||
+          (
+            github.event_name == 'workflow_run' &&
+            github.event.workflow_run.conclusion == 'failure' &&
+            github.event.workflow_run.name == 'Daily LCC Developer Cash Refresh & Retrieval CI Gates' &&
+            github.event.workflow_run.event == 'schedule' &&
+            github.event.workflow_run.head_branch == 'main' &&
+            github.event.workflow_run.head_repository.full_name == github.repository
           )
         )
       ) &&
@@ -119,13 +130,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
           REPO: ${{ github.repository }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "${EVENT_NAME}" = "workflow_run" ] && \
+             [ "${RUN_NAME}" = "Daily LCC Developer Cash Refresh & Retrieval CI Gates" ] && \
+             [ "${RUN_EVENT}" = "schedule" ] && [ "${RUN_CONCLUSION}" = "failure" ]; then
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            if [ "${HEAD_SHA}" = "${RUN_HEAD_SHA}" ]; then
+              echo "record_refresh_status=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Scheduled failure belongs to superseded main ${RUN_HEAD_SHA}; current main is ${HEAD_SHA}."
+              echo "record_refresh_status=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
           if [ "${EVENT_NAME}" = "workflow_run" ] && [ "${HEAD_SHA}" != "${RUN_HEAD_SHA}" ]; then
             echo "Skipping superseded run (${RUN_HEAD_SHA}); main is at ${HEAD_SHA}."
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "record_refresh_status=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           OK="$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&branch=main&status=completed&per_page=50" \
@@ -135,6 +162,13 @@ jobs:
             exit 1
           fi
           echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          if [ "${EVENT_NAME}" = "workflow_run" ] && \
+             [ "${RUN_NAME}" = "Daily LCC Developer Cash Refresh & Retrieval CI Gates" ] && \
+             [ "${RUN_EVENT}" = "schedule" ]; then
+            echo "record_refresh_status=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "record_refresh_status=false" >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.verify_sha.outputs.should_deploy == 'true'
         uses: actions/setup-python@v7
         with:
@@ -154,16 +188,34 @@ jobs:
           python eval/eval_retrieval.py --db data/lcc_search.staging.db --golden eval/golden_queries.json --enforce-gates
           mv data/lcc_search.staging.db data/lcc_search.db
       - name: Authenticate to Google Cloud (production deploy SA)
-        if: steps.verify_sha.outputs.should_deploy == 'true'
+        if: steps.verify_sha.outputs.should_deploy == 'true' || steps.verify_sha.outputs.record_refresh_status == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
-      - if: steps.verify_sha.outputs.should_deploy == 'true'
+      - if: steps.verify_sha.outputs.should_deploy == 'true' || steps.verify_sha.outputs.record_refresh_status == 'true'
         uses: google-github-actions/setup-gcloud@v2
       - name: Deploy API to Cloud Run
         if: steps.verify_sha.outputs.should_deploy == 'true'
         run: gcloud run deploy london-developer-cash --source . --region europe-west2 --project london-developer-cash --allow-unauthenticated --quiet
+      - name: Record scheduled refresh outcome in Cloud Run
+        if: steps.verify_sha.outputs.record_refresh_status == 'true'
+        env:
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_STARTED_AT: ${{ github.event.workflow_run.created_at }}
+          RUN_FINISHED_AT: ${{ github.event.workflow_run.updated_at }}
+        run: |
+          if [ "${RUN_CONCLUSION}" = "success" ]; then
+            STATUS="completed"
+            FAILURE_TYPE=""
+          else
+            STATUS="failed"
+            FAILURE_TYPE="ScheduledWorkflowFailure"
+          fi
+          gcloud run services update london-developer-cash \
+            --region europe-west2 --project london-developer-cash \
+            --update-env-vars="LCC_REFRESH_STATUS=${STATUS},LCC_REFRESH_STATUS_SOURCE=scheduled_workflow,LCC_REFRESH_STARTED_AT_UTC=${RUN_STARTED_AT},LCC_REFRESH_FINISHED_AT_UTC=${RUN_FINISHED_AT},LCC_REFRESH_FAILURE_TYPE=${FAILURE_TYPE}" \
+            --quiet
       - name: Deploy Firebase Hosting
         if: steps.verify_sha.outputs.should_deploy == 'true'
         run: |

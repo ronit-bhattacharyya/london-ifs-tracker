@@ -1094,6 +1094,8 @@
             const before = COMPLIANCE_LABELS[transition.from] || String(transition.from || "status not recorded");
             const after = COMPLIANCE_LABELS[transition.to] || String(transition.to || "status not recorded");
             detail = `Tracker status changed from ${before} to ${after}. This describes tracker coverage, not council activity.`;
+          } else {
+            detail = `${label}. The before-and-after coverage status is not available in this entry.`;
           }
         } else if (event.kind === "coverage_changed") {
           detail += ". Record-level additions or removals are not verified by this entry.";
@@ -1192,6 +1194,8 @@
         summary.innerHTML = `<div class="change-event change-error"><strong>The latest refresh ${statusText}.</strong><p>No change from that refresh has been verified. Last completed refresh: ${esc(lastSuccess ? changeRunDate(lastSuccess) : "none recorded")}.</p>${persistedStatusTime ? `<div class="change-meta">Refresh time: ${esc(fmtDate(persistedStatusTime))}</div>` : ""}</div>`;
       } else if (persistedStatus === "unknown") {
         summary.innerHTML = `<div class="change-event change-warning"><strong>Refresh status is unavailable.</strong><p>The history below shows the latest recorded run, but a newer refresh outcome cannot be ruled out.</p></div>`;
+      } else if (persistedStatus === "completed" && refreshStatus.source === "scheduled_workflow") {
+        summary.innerHTML = `<div class="change-event"><strong>The latest scheduled refresh completed.</strong><p>This feed does not contain that run's per-borough result, so no conclusion about its material changes can be made. The recorded history below remains available.</p>${persistedStatusTime ? `<div class="change-meta">Completed: ${esc(fmtDate(persistedStatusTime))}</div>` : ""}</div>`;
       } else if (!latestSucceeded) {
         summary.innerHTML = `<div class="change-event change-error"><strong>The latest recorded refresh did not complete or pass its gates.</strong><p>Changes from that run have not been verified. Last completed refresh: ${esc(lastSuccess ? changeRunDate(lastSuccess) : "none recorded")}.</p></div>`;
       } else if (latestAnalysis.descriptions.length) {
@@ -1205,7 +1209,9 @@
       const visibleChanges = [];
       const routineRuns = [];
       const failedRuns = [];
+      const knownCodes = new Set(state.boroughs.map((borough) => borough.lpa_code));
       let filteredAggregateCount = 0;
+      let filteredUnknownCodeCount = 0;
       for (const run of runs) {
         const analysis = describeRunChanges(run);
         if (!changeRunCompleted(run)) failedRuns.push(run);
@@ -1214,6 +1220,7 @@
         for (const description of analysis.descriptions) {
           if (selectedCode && (description.aggregate || description.code !== selectedCode)) {
             if (description.aggregate) filteredAggregateCount += 1;
+            else if (!description.code || !knownCodes.has(description.code)) filteredUnknownCodeCount += 1;
             continue;
           }
           visibleChanges.push(description.html);
@@ -1229,15 +1236,18 @@
         const status = run.outcome || (run.gates_passed === false ? "checks failed" : "not completed");
         visibleChanges.push(`<article class="change-event change-error"><strong>Refresh not verified</strong><p>This run was marked ${esc(status)}. No material-change conclusion can be drawn from it.</p><div class="change-meta">Tracker run: ${esc(changeRunDate(run))}</div></article>`);
       }
-      box.innerHTML = visibleChanges.length
-        ? visibleChanges.join("")
+      const unknownCodeNotice = filteredUnknownCodeCount
+        ? `<article class="change-event change-warning"><strong>Some authority codes are not in the current borough list.</strong><p>${esc(filteredUnknownCodeCount)} change ${filteredUnknownCodeCount === 1 ? "entry was" : "entries were"} hidden by this filter because the tracker cannot safely map an unfamiliar code to a borough. Review the unfiltered feed.</p></article>`
+        : "";
+      box.innerHTML = visibleChanges.length || unknownCodeNotice
+        ? visibleChanges.join("") + unknownCodeNotice
         : `<p class="status-note">${selectedCode ? "No recorded change is available for this borough." : "No borough-specific changes are recorded."}${filteredAggregateCount ? ` ${esc(filteredAggregateCount)} older aggregate-only ${filteredAggregateCount === 1 ? "entry is" : "entries are"} hidden because they cannot be assigned to a borough safely.` : ""}</p>`;
 
       routineDetails.hidden = routineRuns.length === 0;
       routineBody.innerHTML = routineRuns.map((run) => `<div class="changelog-item"><strong>${esc(changeRunDate(run))}</strong> &bull; Completed; no material change recorded.</div>`).join("");
       technicalDetails.hidden = runs.length === 0;
       const refreshStatusEntry = refreshStatus
-        ? `<div class="changelog-item"><strong>Latest refresh status:</strong> ${esc(refreshStatus.status || "not recorded")}${persistedStatusTime ? ` &bull; ${esc(fmtDate(persistedStatusTime))}` : ""}${refreshStatus.failure_type ? ` &bull; failure type: ${esc(refreshStatus.failure_type)}` : ""}</div>`
+        ? `<div class="changelog-item"><strong>Latest refresh status:</strong> ${esc(refreshStatus.status || "not recorded")}${refreshStatus.source ? ` via ${esc(refreshStatus.source)}` : ""}${persistedStatusTime ? ` &bull; ${esc(fmtDate(persistedStatusTime))}` : ""}${refreshStatus.failure_type ? ` &bull; failure type: ${esc(refreshStatus.failure_type)}` : ""}</div>`
         : "";
       technicalBody.innerHTML = refreshStatusEntry + runs.map((run) => {
         const completed = changeRunCompleted(run);
@@ -1250,17 +1260,20 @@
 
     async function fetchChangelog() {
       const summary = document.getElementById("changelogSummary");
+      let data;
       try {
         const r = await fetch("/api/changes");
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json();
-        state.changelog = Array.isArray(d.runs) ? d.runs : [];
-        state.refreshStatus = d.refresh_status && typeof d.refresh_status === "object" ? d.refresh_status : null;
-        renderChangelog();
-      } catch {
+        data = await r.json();
+      } catch (error) {
+        console.warn("Could not load change-feed data.", error);
         summary.textContent = "Refresh history could not be loaded. This is a service problem, not evidence that nothing changed.";
         document.getElementById("changelogBody").textContent = "Try again later.";
+        return;
       }
+      state.changelog = Array.isArray(data?.runs) ? data.runs : [];
+      state.refreshStatus = data?.refresh_status && typeof data.refresh_status === "object" ? data.refresh_status : null;
+      renderChangelog();
     }
 
     async function loadFoiInto(code, targetEl, { missingLabel = "" } = {}) {
