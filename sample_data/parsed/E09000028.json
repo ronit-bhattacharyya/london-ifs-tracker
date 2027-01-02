@@ -7,11 +7,12 @@
   "publication_date": "2026-12-18",
   "source_documents": [
     {
-      "url": "https://www.southwark.gov.uk/planning-and-building-control/infrastructure-funding-statement-2025-26.pdf",
+      "url": "https://www.southwark.gov.uk/sites/default/files/2026-12/Infrastructure-Funding-Statement-2025-2026.pdf",
       "file_type": "pdf",
-      "sha256": "seedfixture0001southwark202526",
+      "sha256": "c6a8eeb057cc57d4897c62b0e31ca38f29f90b5f02a5bd928efe3119fa5f6a6e",
       "local_path": "raw/E09000028/ifs_2025_26.pdf",
-      "doc_role": "main_ifs"
+      "doc_role": "main_ifs",
+      "reporting_year": "2025/26"
     }
   ],
   "cil_schedule_2_para_1": {

@@ -5,7 +5,16 @@
   "extracted_at_utc": "2026-12-30T03:00:00Z",
   "compliance_status": "missing_2025_26",
   "publication_date": null,
-  "source_documents": [],
+  "source_documents": [
+    {
+      "url": "https://www.enfield.gov.uk/__data/assets/pdf_file/0024/147246/Infrastructure-funding-statement-2025-to-2026-Planning.pdf",
+      "file_type": "pdf",
+      "sha256": "67d026333a4aad55e0098f306358b27f371eedd651f27dfdfaa179ffb1b1d44f",
+      "local_path": "raw/E09000010/ifs_2025_26.pdf",
+      "doc_role": "main_ifs",
+      "reporting_year": "2025/26"
+    }
+  ],
   "cil_schedule_2_para_1": {
     "para_1a_demand_notices_issued": {
       "amount_gbp": null,

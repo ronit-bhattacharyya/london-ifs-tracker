@@ -532,12 +532,12 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
     assert any("non-derived amount requires" in error for error in validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])
 
-    # 1. Unprinted/fabricated figure like Hackney's 3,670,085.96 (#35) fails unless is_derived=True
+    # An unprinted/fabricated amount fails the exact cell check unless it has a valid derivation.
     fab = copy.deepcopy(rec)
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["amount_gbp"] = 3_670_085.96
     ok_fab, errs_fab, _ = validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_fab is False
-    assert any("3,670,085.96" in e and "not found verbatim" in e for e in errs_fab)
+    assert any("cell mismatch" in e and "expected £3,670,085.96" in e for e in errs_fab)
 
     # A derived amount must not bypass raw verification with a note lacking arithmetic.
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True

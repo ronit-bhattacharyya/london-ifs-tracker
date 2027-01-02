@@ -732,10 +732,15 @@ def validate_record(
             warnings.append(msg)
 
     def emit_raw_audit(msg: str) -> None:
-        if audit_strict or raw_dir is not None:
+        # Staging keeps raw-audit findings visible; promotion opts into hard failures.
+        if audit_strict:
             errors.append(msg)
         else:
             warnings.append(msg)
+
+    def emit_cell_audit(msg: str) -> None:
+        # Explicit structured cell claims must never pass when the source contradicts them.
+        errors.append(msg)
 
     def block_or_quarantine(msg: str) -> None:
         if (data.get("reconciliation_checks") or {}).get("needs_human_review"):
@@ -1317,20 +1322,40 @@ def validate_record(
             src_url = str(cit.get("source_url") or "")
             pnum = cit.get("page_number")
             lbl = str(cit.get("verbatim_row_label") or "")
+            col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
+            cell_fields = (col_hdr, table_id, raw_cell_text)
+            has_any_cell_evidence = any(value not in (None, "") for value in cell_fields)
+            has_complete_cell_evidence = all(value not in (None, "") for value in cell_fields)
+            if not is_derived and has_any_cell_evidence and not has_complete_cell_evidence:
+                emit_cell_audit(
+                    f"[H1.2] {path}: table_id, col_header, and raw_cell_text must be supplied together"
+                )
 
             expected_stream = _expected_funding_stream_for_raw(obj, path)
             expected_measure = _expected_measure_for_raw(path)
 
             if not src_url or pnum in (None, "") or not lbl:
-                emit_raw_audit(f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label")
+                msg = f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label"
+                if not is_derived and has_any_cell_evidence:
+                    emit_cell_audit(msg)
+                else:
+                    emit_raw_audit(msg)
                 return
             doc_entry = pages_by_url.get(_source_url_key(src_url))
             if doc_entry is None:
-                emit_raw_audit(f"[H1.2] {path}: citation source_url does not match a verified source document")
+                msg = f"[H1.2] {path}: citation source_url does not match a verified source document"
+                if not is_derived and has_any_cell_evidence:
+                    emit_cell_audit(msg)
+                else:
+                    emit_raw_audit(msg)
                 return
             ft, page_map = doc_entry
             if not page_map:
-                emit_raw_audit(f"[H1.2] {path}: no extracted text available for cited source document")
+                msg = f"[H1.2] {path}: no extracted text available for cited source document"
+                if not is_derived and has_any_cell_evidence:
+                    emit_cell_audit(msg)
+                else:
+                    emit_raw_audit(msg)
                 return
 
             if "all" in page_map:
@@ -1383,6 +1408,7 @@ def validate_record(
             amount_found_on_page = _amount_appears_on_page(float(amt), page_text)
             prose_only_strategic_remainder = (
                 not is_derived
+                and not has_any_cell_evidence
                 and path == "cil.para_1l_i_retained_in_year_strategic"
                 and not amount_found_on_page
                 and _positive_strategic_remainder_in_prose(float(amt), lbl, page_text)
@@ -1398,22 +1424,29 @@ def validate_record(
                 for operand in operands:
                     if not _amount_appears_on_page(operand, page_text):
                         emit_raw_audit(f"[H1.2] {path}: derivation component (£{operand:,.2f}) not found on cited page {pnum}")
-            elif not amount_found_on_page and not prose_only_strategic_remainder:
+            elif not has_complete_cell_evidence and not amount_found_on_page and not prose_only_strategic_remainder:
                 emit_raw_audit(
                     f"[H1.2] {path}: non-derived amount_gbp (£{float(amt):,.2f}) not found verbatim on cited page {pnum}"
                 )
 
-            if lbl:
+            if lbl and not has_complete_cell_evidence:
                 overlap = _label_token_overlap(lbl, page_text)
                 if overlap < 0.8:
                     emit_raw_audit(
                         f"[H1.2] {path}: verbatim_row_label ('{lbl}') has low token overlap ({overlap:.0%}) on cited page {pnum}"
                     )
 
-            col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
-            if not is_derived and not prose_only_strategic_remainder and not all((col_hdr, table_id, raw_cell_text)):
+            if not is_derived and not prose_only_strategic_remainder and not has_any_cell_evidence:
                 emit_raw_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
-            elif not is_derived and not prose_only_strategic_remainder and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
+            elif not is_derived and not prose_only_strategic_remainder and has_complete_cell_evidence:
+                doc_path = raw_paths_by_url.get(_source_url_key(src_url))
+                if doc_path is None:
+                    msg = f"[H1.2] {path}: structured cell evidence requires verified local source bytes"
+                    if raw_dir is not None:
+                        emit_cell_audit(msg)
+                    else:
+                        emit_raw_audit(msg)
+                    return
                 ckey = (doc_path, str(pnum), _source_url_key(src_url))
                 bundle_label = bundle_labels_by_url.get(_source_url_key(src_url), "")
                 is_bundled_page = ft == "html" and str(pnum).strip() == bundle_label and bool(bundle_label)
@@ -1433,7 +1466,7 @@ def validate_record(
                     expected_measure=expected_measure,
                 )
                 if not ok_cell:
-                    emit_raw_audit(f"[H1.2] {path}: {cell_msg}")
+                    emit_cell_audit(f"[H1.2] {path}: {cell_msg}")
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():
