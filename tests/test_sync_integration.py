@@ -159,6 +159,13 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(tmp_path: Path)
     assert all(case["production_lpa_isolated"] for case in references)
     assert all(case["lpa_isolated"] and case["excluded_ids_absent"] for case in references)
     assert all(case["hotspot_within_bound"] for case in references)
+    cell_quarantines = [case for case in report["cases"] if case["type"] == "cell_quarantine"]
+    assert len(cell_quarantines) == 17
+    assert all(case["passed"] for case in cell_quarantines)
+    assert all(case["exact_source_values_retained"] for case in cell_quarantines)
+    assert all(case["production_quarantine_enforced"] for case in cell_quarantines)
+    assert report["metrics"]["unverified_source_value_precision"] == 1.0
+    assert report["metrics"]["unverified_source_quarantine_safety"] == 1.0
     explicit_unverified = [case for case in references if case["production_status"] == "unverified"]
     assert explicit_unverified
     assert all(case["production_quarantine_enforced"] for case in explicit_unverified)

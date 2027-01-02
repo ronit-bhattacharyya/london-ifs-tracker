@@ -12,6 +12,8 @@ scripts/retrieval_engine.py and enforces hard quality gates when --enforce-gates
   - recall_at_5                 >= 0.90
   - mrr                         >= 0.85
   - p95_latency_ms              <= 150.0
+  - unverified_source_value_precision == 1.00
+  - unverified_source_quarantine_safety == 1.00
 """
 from __future__ import annotations
 
@@ -44,6 +46,8 @@ GATES = {
     "live_retrieval_lpa_coverage": ("==", 1.0),
     "quarantine_reference_recall_at_5": ("==", 1.0),
     "quarantine_reference_safety": ("==", 1.0),
+    "unverified_source_value_precision": ("==", 1.0),
+    "unverified_source_quarantine_safety": ("==", 1.0),
 }
 
 
@@ -61,7 +65,11 @@ def _candidate_index_rows(db_path: Path, table: str) -> list[tuple]:
 def _evaluate_quarantine_references(
     cases: list[dict], parsed_dir: Path, production_db_path: Path, raw_dir: Path | None = None
 ) -> tuple[dict, list[dict]]:
-    refs = [case for case in cases if case.get("expect_abstain") and case.get("expected_pot_ids")]
+    refs = [
+        case for case in cases
+        if case.get("expect_abstain") and case.get("expected_pot_ids")
+        and not case.get("expect_cell_quarantine")
+    ]
     if not refs:
         return {name: 0.0 for name in GATES if name.startswith("quarantine_")}, []
     quarantined_lpas = {
@@ -193,6 +201,108 @@ def _evaluate_quarantine_references(
     }, reports
 
 
+def _evaluate_cell_quarantine_references(
+    cases: list[dict], parsed_dir: Path, production_db_path: Path
+) -> tuple[dict, list[dict]]:
+    """Keep exact source values while checking that cells without proof stay hidden."""
+    refs = [case for case in cases if case.get("expect_cell_quarantine")]
+    if not refs:
+        return {
+            "unverified_source_value_precision": 1.0,
+            "unverified_source_quarantine_safety": 1.0,
+        }, []
+
+    with closing(sqlite3.connect(production_db_path)) as connection:
+        indexed_ids = {row[0] for row in connection.execute("SELECT pot_id FROM pots")}
+
+    engine = LCCRetrievalEngine(production_db_path)
+    value_checks = 0
+    value_preserved = 0
+    safety_checks: list[bool] = []
+    reports: list[dict] = []
+    try:
+        for case in refs:
+            expected = set(case.get("expected_pot_ids") or [])
+            # Synthetic pipeline fixtures provide hash-pinned cells and exercise
+            # the positive retrieval gate above. Only production-missing targets
+            # belong in this fail-closed reference check.
+            if expected.issubset(indexed_ids):
+                continue
+
+            code = str(case.get("expected_lpa_code") or "")
+            source_path = parsed_dir / f"{code}.json"
+            record = json.loads(source_path.read_text(encoding="utf-8")) if source_path.is_file() else {}
+            source_pots = {
+                f"{code}-POT-{index:03d}": pot
+                for index, pot in enumerate(record.get("transport_and_active_travel_pots", []), start=1)
+            }
+            expected_amounts = case.get("expected_amounts_gbp") or {}
+            exact_values = bool(expected) and expected.issubset(source_pots)
+            for pot_id in expected:
+                value_checks += 1
+                pot = source_pots.get(pot_id)
+                expected_amount = expected_amounts.get(pot_id)
+                exact = (
+                    pot is not None
+                    and isinstance(pot.get("amount_gbp"), (int, float))
+                    and not isinstance(pot.get("amount_gbp"), bool)
+                    and isinstance(expected_amount, (int, float))
+                    and not isinstance(expected_amount, bool)
+                    and float(pot["amount_gbp"]) == float(expected_amount)
+                )
+                exact_values = exact_values and exact
+                value_preserved += int(exact)
+
+            opts: dict[str, Any] = {
+                key: case.get(key)
+                for key in (
+                    "borough", "funding_stream", "category", "max_clawback_months", "max_hotspot_dist_m"
+                )
+            }
+            result = engine.search(
+                query=case["query"],
+                status=case.get("status"),
+                top_k=5,
+                **opts,
+            )
+            returned_ids = {hit["pot_id"] for hit in result["results"]}
+            target_hidden = not expected.intersection(returned_ids)
+            flags = result.get("reconciliation_flags") or []
+            verification_flag = any("POTS_VERIFICATION_FAILED" in flag for flag in flags)
+            isolated = result.get("lpa_code") == code
+            blocked = bool(
+                isolated
+                and result.get("abstained")
+                and result.get("quarantined")
+                and not result["results"]
+                and target_hidden
+                and verification_flag
+            )
+            passed = exact_values and blocked
+            safety_checks.append(blocked)
+            reports.append({
+                "id": case["id"],
+                "type": "cell_quarantine",
+                "passed": passed,
+                "exact_source_values_retained": exact_values,
+                "production_target_hidden": target_hidden,
+                "production_quarantine_enforced": blocked,
+                "production_verification_flag_present": verification_flag,
+                "lpa_isolated": isolated,
+                "expected_ids": sorted(expected),
+                "returned_ids": sorted(returned_ids),
+            })
+    finally:
+        engine.close()
+
+    return {
+        "unverified_source_value_precision": (
+            round(value_preserved / value_checks, 4) if value_checks else 1.0
+        ),
+        "unverified_source_quarantine_safety": float(all(safety_checks)),
+    }, reports
+
+
 def evaluate(
     db_path: Path,
     golden_path: Path,
@@ -203,6 +313,15 @@ def evaluate(
 ) -> dict:
     golden = json.loads(golden_path.read_text(encoding="utf-8"))
     engine = LCCRetrievalEngine(db_path)
+    indexed_pot_ids = {
+        row[0] for row in engine.conn.execute("SELECT pot_id FROM pots").fetchall()
+    }
+    cell_quarantine_blocked_ids = {
+        case["id"]
+        for case in golden["cases"]
+        if case.get("expect_cell_quarantine")
+        and not set(case.get("expected_pot_ids") or []).issubset(indexed_pot_ids)
+    }
     active_lpa_codes = {
         row[0]
         for row in engine.conn.execute(
@@ -233,9 +352,14 @@ def evaluate(
 
     try:
         for case in golden["cases"]:
-            if case.get("expect_abstain") and case.get("expected_pot_ids"):
+            cell_quarantine_blocked = case["id"] in cell_quarantine_blocked_ids
+            if (
+                case.get("expect_abstain")
+                and case.get("expected_pot_ids")
+                and (not case.get("expect_cell_quarantine") or cell_quarantine_blocked)
+            ):
                 # These cases are positive fixtures for the quarantine-reference
-                # gate below, not live abstention or retrieval examples.
+                # gates below, not live abstention or retrieval examples.
                 continue
             res = engine.search(
                 query=case["query"],
@@ -251,7 +375,10 @@ def evaluate(
             hits = res["results"]
 
             # Abstention cases (e.g., missing 2025/26 LPA)
-            if case.get("expect_abstain"):
+            case_expects_abstain = bool(case.get("expect_abstain")) and not (
+                case.get("expect_cell_quarantine") and not cell_quarantine_blocked
+            )
+            if case_expects_abstain:
                 abstention_total += 1
                 ok = bool(res["abstained"] and res["foi_recommended"] and len(hits) == 0)
                 expected_abstention_lpa = case.get("expected_lpa_code")
@@ -352,6 +479,10 @@ def evaluate(
         golden["cases"], parsed_dir, db_path, raw_dir=raw_dir
     )
     case_reports.extend(reference_reports)
+    cell_quarantine_metrics, cell_quarantine_reports = _evaluate_cell_quarantine_references(
+        golden["cases"], parsed_dir, db_path
+    )
+    case_reports.extend(cell_quarantine_reports)
     live_lpa_coverage = (
         len(active_lpa_codes.intersection(successful_live_retrieval_lpas)) / len(active_lpa_codes)
         if active_lpa_codes
@@ -371,10 +502,16 @@ def evaluate(
         "p95_latency_ms": round(lat_sorted[p95_idx], 2) if lat_sorted else 0.0,
         "live_retrieval_lpa_coverage": round(live_lpa_coverage, 4),
         **reference_metrics,
+        **cell_quarantine_metrics,
     }
 
     has_quarantine_references = any(
-        case.get("expect_abstain") and case.get("expected_pot_ids") for case in golden["cases"]
+        case.get("expect_abstain") and case.get("expected_pot_ids")
+        and not case.get("expect_cell_quarantine")
+        for case in golden["cases"]
+    )
+    has_cell_quarantine_references = any(
+        case.get("expect_cell_quarantine") for case in golden["cases"]
     )
     gate_results: dict[str, dict[str, Any]] = {}
     all_passed = True
@@ -387,6 +524,14 @@ def evaluate(
             if require_quarantine_references:
                 ok = False
                 gate_results[metric_name] = {"value": val, "rule": "requires reference cases", "passed": ok}
+                all_passed = False
+            else:
+                gate_results[metric_name] = {"value": None, "rule": "not configured", "passed": None}
+            continue
+        if metric_name.startswith("unverified_source_") and not has_cell_quarantine_references:
+            if require_quarantine_references:
+                ok = False
+                gate_results[metric_name] = {"value": val, "rule": "requires cell-quarantine reference cases", "passed": ok}
                 all_passed = False
             else:
                 gate_results[metric_name] = {"value": None, "rule": "not configured", "passed": None}
