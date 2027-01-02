@@ -1090,7 +1090,7 @@ def validate_record(
         lpa_code = str(data.get("lpa_code") or "")
         docs = data.get("source_documents") or []
         pages_by_url: dict[str, tuple[str, dict[int | str, str]]] = {}
-        bundle_labels_by_url: dict[str, set[str]] = {}
+        bundle_labels_by_url: dict[str, str] = {}
         pdf_paths_by_url: dict[str, Path] = {}
         pdf_audits_by_url: dict[str, dict[int, Any]] = {}
         pdf_ocr_cache: dict[tuple[str, int], Any] = {}
@@ -1225,14 +1225,13 @@ def validate_record(
                     if any(_source_url_key(page_url) in pages_by_url for page_url in bundled_pages):
                         raise ValueError("HTML bundle page collides with another source URL")
                     bundle_labels = {m.group(2): m.group(1) for m in re.finditer(r"<!--\s*PAGE:\s*([^\s()]+)\s*\((https?://[^)]+)\)\s*-->", extracted_pages.get("html", ""), re.IGNORECASE)}
-                    all_labels = set(bundle_labels.values())
                     for page_url, html in bundled_pages.items():
                         text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
                         b_map: dict[int | str, str] = {"all": text, "html": html}
                         if (label := bundle_labels.get(page_url, "")) and label not in {"all", "html", "__had_anchors__"}:
                             b_map[label] = text
                         _register_source_url(page_url, ("html", b_map), raw_path=resolved, bundled_page=True)
-                        bundle_labels_by_url[_source_url_key(page_url)] = all_labels
+                        bundle_labels_by_url[_source_url_key(page_url)] = bundle_labels.get(page_url, "")
                 except ValueError as exc:
                     emit_audit(f"[H1.2] source_documents[{doc_idx}]: {exc}")
             else:
@@ -1300,7 +1299,7 @@ def validate_record(
                         page_text = str(page_map["all"])
                     else:
                         emit_audit(f"[H1.2] {path}: cited HTML anchor '{anchor}' not found in source document")
-                        if anchor not in bundle_labels_by_url.get(_source_url_key(src_url), ()):
+                        if anchor != bundle_labels_by_url.get(_source_url_key(src_url)):
                             return
                         page_text = str(page_map["all"])
                 else:
@@ -1363,10 +1362,19 @@ def validate_record(
                 emit_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
             elif not is_derived and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
                 ckey = (doc_path, str(pnum), _source_url_key(src_url))
+                bundle_label = bundle_labels_by_url.get(_source_url_key(src_url), "")
+                is_bundled_page = ft == "html" and str(pnum).strip() == bundle_label and bool(bundle_label)
+                if is_bundled_page:
+                    cited_page_numbers: set[int | str] = {"all"}
+                elif ft == "html":
+                    cited_page_numbers = {pnum}
+                else:
+                    cited_page_numbers = set(_parse_cited_page_numbers(pnum))
                 if ckey not in cells_cache:
-                    cells_cache[ckey] = _tc.extract_html_table_cells(page_map["html"]) if ft == "html" else load_cells_for_document(doc_path, ft, pages=None if "all" in page_map else _parse_cited_page_numbers(pnum))
+                    cells_cache[ckey] = _tc.extract_html_table_cells(page_map["html"], "all" if is_bundled_page else pnum) if ft == "html" else load_cells_for_document(doc_path, ft, pages=_parse_cited_page_numbers(pnum))
                 ok_cell, _, cell_msg = verify_cell_citation(
-                    amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
+                    amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text,
+                    page_numbers=cited_page_numbers,
                 )
                 if not ok_cell:
                     emit_audit(f"[H1.2] {path}: {cell_msg}")

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pypdf
 from docx import Document
+from docx.enum.section import WD_SECTION
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from scripts.extraction import table_cells
 
@@ -58,8 +59,7 @@ def test_parse_cell_amount_keeps_exact_decimal_values() -> None:
 def test_html_cell_verification_requires_one_exact_cell() -> None:
     cells = table_cells.extract_html_table_cells(
         "<table id='t1'><tr><th>Scheme</th><th>Retained</th></tr>"
-        "<tr><td>Alperton</td><td>£2.99m</td></tr><tr><td></td><td>£50,000</td></tr></table>",
-        "s1",
+        "<tr><td>Alperton</td><td>£2.99m</td></tr><tr><td></td><td>£50,000</td></tr></table>"
     )
     assert not table_cells.verify_cell_citation(2990000, "Alperton", cells, col_header="Retained", table_id="t1")[0]
     assert not any(cell.raw_cell_text == "£50,000" for cell in cells)
@@ -86,6 +86,24 @@ def test_html_cell_verification_requires_one_exact_cell() -> None:
     )
     duplicate = cells + [table_cells.TableCell(13, "p13_t1", 2, 1, "Old Kent Road", "Unspent", "£75,000")]
     assert not table_cells.verify_cell_citation(75000, "Old Kent Road", duplicate, col_header="Unspent", table_id="p13_t1")[0]
+    page_bound_cells = [table_cells.TableCell(1, "t1", 1, 1, "Cycleway", "Amount", "£250")]
+    assert table_cells.verify_cell_citation(250, "Cycleway", page_bound_cells, col_header="Amount", table_id="t1", page_numbers={1})[0]
+    assert not table_cells.verify_cell_citation(250, "Cycleway", page_bound_cells, col_header="Amount", table_id="t1", page_numbers={2})[0]
+
+
+def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
+    html = (
+        "<section id='page-one'><table id='t1'><tr><th>Row</th><th>Amount (£)</th></tr>"
+        "<tr id='row-one'><td>Cycleway</td><td>£250</td></tr></table></section>"
+        "<section data-page='page-two'><table id='t2'><tr><th>Row</th><th>Amount (£)</th></tr>"
+        "<tr><td>Cycleway</td><td>£999</td></tr></table></section>"
+    )
+    first = table_cells.extract_html_table_cells(html, "page-one")
+    second = table_cells.extract_html_table_cells(html, "data-page:page-two")
+    assert {cell.table_id for cell in first} == {"t1"}
+    assert {cell.table_id for cell in second} == {"t2"}
+    assert not table_cells.extract_html_table_cells(html, "missing-page")
+    assert not table_cells.extract_html_table_cells(html, "row-one")
 
 
 def test_table_units_and_layouts_fail_closed() -> None:
@@ -175,6 +193,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Row", "Number of dwellings"], ["Cycleway", "250"]], "all", "u", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
+        [["Row", "CIL applications"], ["Cycleway", "250"]], "all", "applications", global_unit_context="CIL funding (£)"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
         [["Row", "Notes"], ["Cycleway", "250"]], "all", "n", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells([["Row", "Spent in year (£)"], ["Cycleway", "250"]], "all", "year")[1].unit_scale == 1
@@ -223,6 +244,28 @@ def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
         125000, "Strategic CIL Cycling", page_2_cells, col_header="Retained Balance", table_id="docx_t1"
     )[0]
     assert table_cells.verify_cell_citation(250, "Cycleway", page_2_cells, col_header="Amount (£)", table_id="docx_t2")[0]
+
+    page_break_path, page_break_doc = tmp_path / "page_break_before.docx", Document()
+    ptable = page_break_doc.add_table(rows=2, cols=2)
+    ptable.cell(0, 0).text, ptable.cell(0, 1).text = "Row", "Amount (£)"
+    ptable.cell(1, 0).text, ptable.cell(1, 1).text = "Before", "£100"
+    page_break_doc.add_paragraph("Uncertain page start").paragraph_format.page_break_before = True
+    after_break = page_break_doc.add_table(rows=2, cols=2)
+    after_break.cell(0, 0).text, after_break.cell(0, 1).text = "Row", "Amount (£)"
+    after_break.cell(1, 0).text, after_break.cell(1, 1).text = "After", "£200"
+    page_break_doc.save(str(page_break_path))
+    assert {cell.table_id for cell in table_cells.extract_docx_table_cells(page_break_path)} == {"docx_t1"}
+
+    section_path, section_doc = tmp_path / "section_break.docx", Document()
+    first_section_table = section_doc.add_table(rows=2, cols=2)
+    first_section_table.cell(0, 0).text, first_section_table.cell(0, 1).text = "Row", "Amount (£)"
+    first_section_table.cell(1, 0).text, first_section_table.cell(1, 1).text = "Before", "£100"
+    section_doc.add_section(WD_SECTION.NEW_PAGE)
+    after_section = section_doc.add_table(rows=2, cols=2)
+    after_section.cell(0, 0).text, after_section.cell(0, 1).text = "Row", "Amount (£)"
+    after_section.cell(1, 0).text, after_section.cell(1, 1).text = "After", "£200"
+    section_doc.save(str(section_path))
+    assert {cell.table_id for cell in table_cells.extract_docx_table_cells(section_path)} == {"docx_t1"}
 
 
 def test_pdf_extraction_verifies_a_cell_and_reads_units_from_page_title(tmp_path: Path) -> None:

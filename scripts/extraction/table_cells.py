@@ -12,7 +12,7 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|applications?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
@@ -108,9 +108,11 @@ def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) ->
     from docx.table import Table
 
     doc, out, page_number, previous_explicit_break = Document(str(file_path)), [], 1, False
+    target_pages = set(pages) if pages is not None else None
+    page_mapping_uncertain = False
 
     def advance_page_state(element: Any) -> bool:
-        nonlocal page_number, previous_explicit_break
+        nonlocal page_number, previous_explicit_break, page_mapping_uncertain
         has_page_break = False
         for node in element.iter():
             if node.tag == qn("w:br") and node.get(qn("w:type")) == "page":
@@ -120,6 +122,12 @@ def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) ->
                 if not previous_explicit_break:
                     page_number += 1
                 previous_explicit_break, has_page_break = False, True
+            elif node.tag == qn("w:pageBreakBefore"):
+                page_mapping_uncertain, has_page_break = True, True
+            elif node.tag == qn("w:sectPr"):
+                section_type = node.find(qn("w:type"))
+                if section_type is None or section_type.get(qn("w:val"), "nextPage") != "continuous":
+                    page_mapping_uncertain, has_page_break = True, True
             elif node.tag == qn("w:t") and node.text and node.text.strip():
                 previous_explicit_break = False
         return has_page_break
@@ -133,12 +141,12 @@ def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) ->
             continue
         table_index += 1
         table_page, has_page_break = page_number, advance_page_state(block)
-        if has_page_break:
+        if has_page_break or page_mapping_uncertain:
             continue
         tbl = Table(block, doc)
         if any(c._tc.tcPr is not None and (c._tc.tcPr.gridSpan is not None or c._tc.tcPr.vMerge is not None) for r in tbl.rows for c in r.cells):
             continue
-        if pages is not None and table_page not in set(pages):
+        if target_pages is not None and table_page not in target_pages:
             continue
         prev = tbl._tbl.getprevious()
         ctx = "".join(prev.itertext()).strip() if prev is not None and prev.tag.endswith("}p") else ""
@@ -149,8 +157,45 @@ def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) ->
 def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> list[TableCell]:
     from bs4 import BeautifulSoup
 
+    soup = BeautifulSoup(html_text, "html.parser")
+    tables = soup.find_all("table")
+    if page_number != "all":
+        anchor = str(page_number).strip()
+        if anchor in {"", "all", "html", "__had_anchors__"}:
+            return []
+        if anchor.startswith("id:"):
+            matches = soup.find_all(id=anchor[3:])
+        elif anchor.startswith("data-page:"):
+            matches = soup.find_all(attrs={"data-page": anchor[10:]})
+        else:
+            matches = soup.find_all(id=anchor) + soup.find_all(attrs={"data-page": anchor})
+        unique_matches = list({id(node): node for node in matches}.values())
+        if not unique_matches:
+            has_anchors = any(
+                (node.get("id") and node.get("id") not in {"all", "html", "__had_anchors__"})
+                or (node.get("data-page") and node.get("data-page") not in {"all", "html", "__had_anchors__"})
+                for node in soup.find_all(True)
+            )
+            if not has_anchors and anchor == "1":
+                pass
+            else:
+                return []
+        elif len(unique_matches) != 1:
+            return []
+        else:
+            node = unique_matches[0]
+            if node.name == "table":
+                selected_tables = [node]
+            elif node.find_parent("table") is not None:
+                return []
+            else:
+                selected_tables = node.find_all("table")
+            if not selected_tables:
+                return []
+            tables = selected_tables
+
     out: list[TableCell] = []
-    for t_idx, tbl in enumerate(BeautifulSoup(html_text, "html.parser").find_all("table")):
+    for t_idx, tbl in enumerate(tables):
         trs, header_rows, title_ctx = tbl.find_all("tr"), 0, tbl.caption.get_text(" ", strip=True) if tbl.caption else ""
         rows: list[list[str]] = []
         for idx, tr in enumerate(trs):
@@ -177,10 +222,11 @@ def _norm_text(value: str) -> str:
 
 
 def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[TableCell], *,
-    col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None) -> tuple[bool, TableCell | None, str]:
+    col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
+    page_numbers: set[int | str] | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
-    cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label)]
+    cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label) and (page_numbers is None or c.page_number in page_numbers)]
     if len(cands) != 1:
         return False, None, f"{'ambiguous duplicate' if cands else 'no'} cell for table_id={table_id!r}, col_header={col_header!r}, row_label={row_label!r}"
     cell = cands[0]
