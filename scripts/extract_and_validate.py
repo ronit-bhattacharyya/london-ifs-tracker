@@ -954,6 +954,35 @@ def validate_record(
         ):
             errors.append(f"{status} requires a 2025/26 main IFS matching raw/manifest.json and local source bytes")
 
+    recon_meta = data.get("reconciliation_checks") or {}
+    if isinstance(recon_meta, dict) and recon_meta.get("pots_verified_for_search") is True:
+        raw_recon_flags = recon_meta.get("flags")
+        recon_flags: list[Any] = raw_recon_flags if isinstance(raw_recon_flags, list) else []
+        if status not in ("published_on_time", "published_late", "published_date_unknown"):
+            errors.append(
+                f"pots_verified_for_search=true is invalid for compliance_status={status!r}"
+            )
+        if any(str(f).strip().upper().startswith("AUTO_QUARANTINED_FOR_VERIFICATION:") for f in recon_flags):
+            errors.append(
+                "pots_verified_for_search=true cannot coexist with AUTO_QUARANTINED_FOR_VERIFICATION flags"
+            )
+        if recon_meta.get("needs_human_review") is True and recon_meta.get("headline_needs_review") is not True:
+            errors.append(
+                "pots_verified_for_search=true with needs_human_review=true requires headline_needs_review=true"
+            )
+        pot_ref_re = re.compile(r"(?:\bpot\[\d+\]|\bpot\s*#\d+|\bpots?\b)", re.IGNORECASE)
+        pot_issue_re = re.compile(
+            r"\b(?:unverified|review|incorrect|wrong|mismatch|discrepanc\w*|missing|invalid|failed)\b",
+            re.IGNORECASE,
+        )
+        if any(
+            re.search(r"\bpot\[\d+\]", str(f), re.IGNORECASE)
+            or (pot_ref_re.search(str(f)) and pot_issue_re.search(str(f)))
+            for f in recon_flags
+        ):
+            errors.append(
+                "pots_verified_for_search=true cannot coexist with pot-level review flags"
+            )
     if status == "missing_2025_26":
         if not isinstance(data.get("transport_and_active_travel_pots"), list) or data["transport_and_active_travel_pots"]:
             errors.append("missing_2025_26 LPA must not contain fabricated 2025/26 transport pots")
@@ -1831,6 +1860,8 @@ def quarantine_record_for_verification(data: dict[str, Any], strict_errors: list
     recon["cil_retained_sum_diff_gbp"] = None
     recon["s106_retained_sum_diff_gbp"] = None
     recon["needs_human_review"] = True
+    recon["headline_needs_review"] = True
+    recon["pots_verified_for_search"] = False
     recon["arithmetic_passed"] = False
     flags = list(recon.get("flags") or [])
     for err in strict_errors:

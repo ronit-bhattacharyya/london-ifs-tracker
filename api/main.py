@@ -262,8 +262,30 @@ def health():
         counts = dict(
             eng.conn.execute("SELECT compliance_status, COUNT(*) FROM lpas GROUP BY compliance_status").fetchall()
         )
-        quarantined_row = eng.conn.execute("SELECT COUNT(*) FROM lpas WHERE needs_human_review = 1").fetchone()
+        lpa_cols = {r[1] for r in eng.conn.execute("PRAGMA table_info(lpas)").fetchall()}
+        has_pv = "pots_verified_for_search" in lpa_cols
+        has_hl = "headline_needs_review" in lpa_cols
+        quarantined_row = eng.conn.execute(
+            "SELECT COUNT(*) FROM lpas WHERE needs_human_review = 1"
+        ).fetchone()
         quarantined_count = int(quarantined_row[0]) if quarantined_row else 0
+        fully_q_row = eng.conn.execute(
+            "SELECT COUNT(*) FROM lpas WHERE needs_human_review = 1 AND COALESCE(pots_verified_for_search, 0) = 0"
+            if has_pv
+            else "SELECT COUNT(*) FROM lpas WHERE needs_human_review = 1"
+        ).fetchone()
+        fully_q_count = int(fully_q_row[0]) if fully_q_row else 0
+        headline_q_row = (
+            eng.conn.execute(
+                "SELECT COUNT(*) FROM lpas WHERE COALESCE(headline_needs_review, 0) = 1 "
+                "AND (needs_human_review = 0 OR COALESCE(pots_verified_for_search, 0) = 1)"
+                if has_pv
+                else "SELECT COUNT(*) FROM lpas WHERE COALESCE(headline_needs_review, 0) = 1 AND needs_human_review = 0"
+            ).fetchone()
+            if has_hl
+            else (0,)
+        )
+        headline_q_count = int(headline_q_row[0]) if headline_q_row else 0
         return {
             "status": "ok",
             "db_path": str(DB_PATH),
@@ -272,6 +294,8 @@ def health():
             "skipped_mcil": int(meta.get("skipped_mcil", 0)),
             "published_lpas": sum(counts.get(status, 0) for status in PUBLISHED_STATUSES),
             "quarantined_lpas": quarantined_count,
+            "fully_quarantined_lpas": fully_q_count,
+            "headline_quarantined_lpas": headline_q_count,
             "lpa_compliance_breakdown": counts,
         }
     finally:
@@ -351,11 +375,20 @@ def _borough_open_data_metadata(lpa: dict[str, Any], flags: list[str]) -> dict[s
             ),
             ["data-source"],
         )
-    elif status != "legacy_transition" and bool(lpa.get("needs_human_review")):
+    elif status != "legacy_transition" and (bool(lpa.get("needs_human_review")) or bool(lpa.get("headline_needs_review"))):
         verification_needed = flags or [
             "Reconcile reported Schedule 2 headline totals against the primary council PDF/DOCX/HTML source."
         ]
         meta["verification_needed"] = verification_needed
+        if bool(lpa.get("pots_verified_for_search")):
+            meta["status_caveat"] = (
+                "Individual transport pots verified from council source; borough-wide Schedule 2 "
+                "headline totals withheld pending council clarification."
+            )
+        elif not bool(lpa.get("needs_human_review")):
+            meta["status_caveat"] = (
+                "Borough-wide Schedule 2 headline totals withheld pending council clarification."
+            )
         flag_lines = "\n".join(f"- {item}" for item in verification_needed[:5])
         meta["validate_issue_url"] = _github_issue_url(
             f"Validate quarantined report: {name} ({code})",
@@ -403,12 +436,27 @@ def list_boroughs():
                 except json.JSONDecodeError:
                     pass
             b["reconciliation_flags"] = flags
-            b["quarantined"] = bool(b.get("needs_human_review"))
+            pots_verified = bool(b.get("pots_verified_for_search"))
+            headline_q = bool(b.get("headline_needs_review") or b.get("needs_human_review"))
+            b["pots_verified_for_search"] = pots_verified
+            b["headline_quarantined"] = headline_q
+            b["quarantined"] = bool(b.get("needs_human_review")) and not pots_verified
+            if headline_q:
+                b["unspent_borough_cil_gbp"] = None
+                b["retained_s106_gbp"] = None
+                b["mayoral_cil_excluded_gbp"] = None
             if b["quarantined"]:
                 b["quarantine_caveat"] = "Quarantined / unverified pending human audit reconciliation"
+            elif headline_q and not b["quarantined"]:
+                b["quarantine_caveat"] = (
+                    "Individual transport pots verified from council source; borough-wide Schedule 2 "
+                    "headline totals withheld pending council clarification."
+                    if pots_verified
+                    else "Borough-wide Schedule 2 headline totals withheld pending council clarification."
+                )
             st = pot_stats.get(b["lpa_code"], {"pot_count": 0, "unspent_transport_gbp": 0.0})
             b["indexed_transport_pots"] = st["pot_count"]
-            # Never expose an unverified monetary total for a quarantined LPA.
+            # Never expose an unverified monetary total for a fully quarantined LPA.
             b["indexed_unspent_transport_gbp"] = 0.0 if b["quarantined"] else st["unspent_transport_gbp"]
             b["danger_hotspots"] = hotspots_by_lpa.get(b["lpa_code"], [])
             b.update(_borough_open_data_metadata(b, flags))
@@ -665,12 +713,12 @@ def get_shared_finding(identity: str, revision: str, authority: str, stream: str
         lpa = eng.resolve_borough(authority)
         if not lpa or lpa["lpa_code"] != authority:
             raise HTTPException(status_code=404, detail="The authority in this link is no longer available.")
-        if lpa["compliance_status"] in ("missing_2025_26", "legacy_transition"):
+        if lpa["compliance_status"] not in ("published_on_time", "published_late", "published_date_unknown"):
             raise HTTPException(
                 status_code=410,
                 detail="The report for this authority is not verified by the tracker or is a legacy record; this finding is unavailable.",
             )
-        if int(lpa.get("needs_human_review") or 0) == 1:
+        if int(lpa.get("needs_human_review") or 0) == 1 and int(lpa.get("pots_verified_for_search") or 0) == 0:
             raise HTTPException(status_code=410, detail="This finding's figures are withheld while under review.")
         rows = eng.conn.execute(
             "SELECT * FROM pots WHERE lpa_code = ? AND funding_stream = ?",
@@ -756,8 +804,10 @@ Yours faithfully,
 def map_data(include_unverified: bool = False):
     eng = _get_engine()
     try:
+        lpa_cols = {r[1] for r in eng.conn.execute("PRAGMA table_info(lpas)").fetchall()}
+        pots_verified_or = " OR COALESCE(l.pots_verified_for_search, 0) = 1" if "pots_verified_for_search" in lpa_cols else ""
         pot_rows = eng.conn.execute(
-            """
+            f"""
             SELECT p.pot_id, p.lpa_code, p.lpa_name, p.funding_stream, p.category, p.status,
                    p.amount_gbp, p.site_address, p.ward, p.postcode, p.lat, p.lon,
                    p.nearest_hotspot_id, p.nearest_hotspot_name, p.nearest_hotspot_dist_m,
@@ -765,8 +815,8 @@ def map_data(include_unverified: bool = False):
                    l.compliance_status
             FROM pots AS p
             JOIN lpas AS l ON l.lpa_code = p.lpa_code
-            WHERE l.needs_human_review = 0
-              AND l.compliance_status NOT IN ('missing_2025_26', 'legacy_transition')
+            WHERE (l.needs_human_review = 0{pots_verified_or})
+              AND l.compliance_status IN ('published_on_time', 'published_late', 'published_date_unknown')
             ORDER BY p.amount_gbp DESC
             """
         ).fetchall()

@@ -40,8 +40,12 @@ interface BoroughRow {
   lpa_name: string;
   compliance_status: string;
   needs_human_review?: number | boolean;
+  headline_quarantined?: boolean;
+  pots_verified_for_search?: boolean;
   quarantined?: boolean;
   reconciliation_flags?: string[];
+  validate_issue_url?: string | null;
+  status_caveat?: string | null;
   unspent_borough_cil_gbp?: number | null;
   retained_s106_gbp?: number | null;
   indexed_transport_pots: number;
@@ -50,7 +54,12 @@ interface BoroughRow {
 
 const isQuarantined = (borough: BoroughRow) =>
   borough.compliance_status !== "legacy_transition" &&
-  Boolean(borough.needs_human_review || borough.quarantined);
+  (typeof borough.quarantined === "boolean"
+    ? borough.quarantined
+    : Boolean(!borough.pots_verified_for_search && borough.needs_human_review));
+const isHeadlineQuarantined = (borough: BoroughRow) =>
+  borough.compliance_status !== "legacy_transition" &&
+  Boolean(borough.headline_quarantined && !isQuarantined(borough));
 const needsHumanReview = (borough: BoroughRow) => Boolean(borough.needs_human_review);
 const safeHttpUrl = (value?: string | null): string | null => {
   if (!value) return null;
@@ -261,6 +270,19 @@ export default function LCCBoroughSearchPage() {
                   className="ml-2 inline-block bg-red-100 text-red-800 font-semibold px-2 py-0.5 rounded"
                 >
                   (Quarantined / unverified)
+                </span>
+              ) : isHeadlineQuarantined(activeBoroughMeta) ? (
+                <span
+                  title={
+                    (activeBoroughMeta.reconciliation_flags || []).join(" | ") ||
+                    activeBoroughMeta.status_caveat ||
+                    "Individual transport pots verified; headlines withheld pending council clarification"
+                  }
+                  className="ml-2 inline-block bg-amber-100 text-amber-900 font-semibold px-2 py-0.5 rounded"
+                >
+                  {activeBoroughMeta.pots_verified_for_search
+                    ? "Pots Verified (Headlines Under Review)"
+                    : "Headlines Under Review"}
                 </span>
               ) : needsHumanReview(activeBoroughMeta) ? (
                 <span

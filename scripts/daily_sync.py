@@ -768,14 +768,14 @@ def main() -> int:
         if snapshot_digest(inputs, snapshot) != captured_digest:
             raise RuntimeError("Captured inputs changed during validation")
 
-        run_step(
-            [
-                sys.executable, "scripts/retrieval_engine.py", "build",
-                "--parsed-dir", str(snapshot_parsed), "--lpas", str(lpas),
-                "--hotspots", str(hotspots), "--db", str(staging_db),
-            ],
-            "Stage 2.3 Build Staging Hybrid Index",
-        )
+        build_cmd = [
+            sys.executable, "scripts/retrieval_engine.py", "build",
+            "--parsed-dir", str(snapshot_parsed), "--lpas", str(lpas),
+            "--hotspots", str(hotspots), "--db", str(staging_db),
+        ]
+        if snapshot_raw.exists():
+            build_cmd.extend(["--raw-dir", str(snapshot_raw)])
+        run_step(build_cmd, "Stage 2.3 Build Staging Hybrid Index")
         if snapshot_digest(inputs, snapshot) != captured_digest:
             raise RuntimeError("Captured inputs changed during index construction")
         finalize_sqlite(staging_db)

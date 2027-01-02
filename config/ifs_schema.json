@@ -486,6 +486,12 @@
         "needs_human_review": {
           "type": "boolean"
         },
+        "headline_needs_review": {
+          "type": "boolean"
+        },
+        "pots_verified_for_search": {
+          "type": "boolean"
+        },
         "flags": {
           "type": "array",
           "items": {

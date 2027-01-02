@@ -438,8 +438,14 @@
     const UNKNOWN_FIGURE = "Unknown";
     let activeFoiCode = null;
     const isLegacy = (b) => Boolean(b && b.compliance_status === "legacy_transition");
+    const needsHumanReview = (b) => Boolean(b.needs_human_review);
+    const isQuarantined = (b) =>
+      b.compliance_status !== "legacy_transition" && Boolean(typeof b.quarantined === "boolean" ? b.quarantined : (!b.pots_verified_for_search && needsHumanReview(b)));
+    const isHeadlineQuarantined = (b) =>
+      b.compliance_status !== "legacy_transition" &&
+      Boolean(b.headline_quarantined && !isQuarantined(b));
     const formatHeadline = (b, v) => {
-      if (!b || isLegacy(b) || isQuarantined(b) || b.compliance_status === "missing_2025_26" || parseMoney(v) === null) return UNKNOWN_FIGURE;
+      if (!b || isLegacy(b) || isQuarantined(b) || isHeadlineQuarantined(b) || b.compliance_status === "missing_2025_26" || parseMoney(v) === null) return UNKNOWN_FIGURE;
       return gbp(v);
     };
     const applySenderDetails = (rawDraft, name, org, missingLabel = "") => {
@@ -454,9 +460,6 @@
       return `${text}\n\n${sender}`;
     };
 
-    const needsHumanReview = (b) => Boolean(b.needs_human_review);
-    const isQuarantined = (b) =>
-      b.compliance_status !== "legacy_transition" && Boolean(needsHumanReview(b) || b.quarantined);
     const statusBadge = (b) => {
       const labels = {
         published_on_time: b.publication_date ? "Published on time" : "Published",
@@ -472,6 +475,11 @@
       if (isQuarantined(b)) {
         const tip = (b.reconciliation_flags || []).join(" | ") || "Quarantined pending human audit reconciliation";
         return `${publication} <span class="pill red" title="${esc(tip)}">Quarantined</span>`;
+      }
+      if (isHeadlineQuarantined(b)) {
+        const tip = (b.reconciliation_flags || []).join(" | ") || b.status_caveat || "Headlines withheld pending council clarification";
+        const label = b.pots_verified_for_search ? "Pots Verified (Headlines Under Review)" : "Headlines Under Review";
+        return `${publication} <span class="pill amber" title="${esc(tip)}">${label}</span>`;
       }
       if (publication) return publication;
       if (b.compliance_status === "missing_2025_26") return '<span class="pill amber">IFS Missing</span>';
@@ -973,9 +981,9 @@
           ? `<div style="font-size:11px;color:var(--subtle);margin-top:2px;" title="${esc(checkedTitle)}">Last checked: ${esc(b.last_checked_date)}</div>`
           : "";
         const actionIssueUrl = safeHttpUrl(
-          isQuarantined(b) ? b.validate_issue_url : (b.compliance_status === "missing_2025_26" ? b.submit_source_issue_url : b.report_issue_url)
+          (isQuarantined(b) || isHeadlineQuarantined(b)) ? b.validate_issue_url : (b.compliance_status === "missing_2025_26" ? b.submit_source_issue_url : b.report_issue_url)
         );
-        const actionIssueLabel = isQuarantined(b) ? "Validate" : (b.compliance_status === "missing_2025_26" ? "Submit URL" : "Report issue");
+        const actionIssueLabel = (isQuarantined(b) || isHeadlineQuarantined(b)) ? "Validate" : (b.compliance_status === "missing_2025_26" ? "Submit URL" : "Report issue");
         return `
         <tr>
           <td class="mono">${esc(b.lpa_code)}</td>

@@ -26,6 +26,7 @@ import json
 import math
 import re
 import sqlite3
+import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -222,6 +223,8 @@ def init_db(conn: sqlite3.Connection) -> None:
             mayoral_cil_excluded_gbp REAL,
             ncil_open_bidding_window TEXT,
             needs_human_review INTEGER NOT NULL DEFAULT 0,
+            headline_needs_review INTEGER NOT NULL DEFAULT 0,
+            pots_verified_for_search INTEGER NOT NULL DEFAULT 0,
             reconciliation_flags_json TEXT NOT NULL DEFAULT '[]',
             source_url TEXT
         );
@@ -347,6 +350,8 @@ def build_index(
                 "mayoral_cil_excluded_gbp": None,
                 "ncil_open_bidding_window": None,
                 "needs_human_review": 0,
+                "headline_needs_review": 0,
+                "pots_verified_for_search": 0,
                 "reconciliation_flags_json": "[]",
                 "source_url": row.get("seed_ifs_2025_26_url") or None,
             }
@@ -366,6 +371,16 @@ def build_index(
         )
 
     # 3. Ingest parsed JSONs, filter MCIL, compute hotspot proximity
+    schema_path = lpas_csv.parent / "ifs_schema.json"
+    schema_obj = json.loads(schema_path.read_text(encoding="utf-8")) if schema_path.is_file() else None
+    manifest_obj: dict[str, Any] | None = None
+    if raw_dir is not None and (raw_dir / "manifest.json").is_file():
+        manifest_obj = json.loads((raw_dir / "manifest.json").read_text(encoding="utf-8"))
+    if __package__:
+        from .extract_and_validate import validate_record
+    else:
+        from extract_and_validate import validate_record
+
     raw_pots: list[dict[str, Any]] = []
     skipped_mcil = 0
     quarantined_lpas = 0
@@ -420,8 +435,39 @@ def build_index(
         else:
             main_url = docs[0]["url"] if docs else None
 
-        needs_review = 1 if recon.get("needs_human_review") else 0
-        if needs_review:
+        flags_list = list(recon.get("flags") or [])
+        has_auto_q = any(str(f).strip().upper().startswith("AUTO_QUARANTINED_FOR_VERIFICATION:") for f in flags_list)
+        needs_review = 1 if (recon.get("needs_human_review") or has_auto_q) else 0
+        headline_review = 1 if (recon.get("headline_needs_review") is True or needs_review == 1) else 0
+        is_published = rec["compliance_status"] in ("published_on_time", "published_late", "published_date_unknown")
+        pots_verified = 0
+        pots_downgrade_reason: str | None = None
+        if recon.get("pots_verified_for_search") is True:
+            if not is_published or has_auto_q or (needs_review == 1 and recon.get("headline_needs_review") is not True):
+                pots_downgrade_reason = "ineligible compliance_status/auto-quarantine/headline_needs_review"
+            elif raw_dir is None or not raw_dir.is_dir() or schema_obj is None or manifest_obj is None:
+                pots_downgrade_reason = "missing raw_dir/schema/manifest for raw verification"
+            else:
+                audit_ok, audit_errors, _ = validate_record(
+                    rec,
+                    schema_obj,
+                    audit_strict=True,
+                    raw_dir=raw_dir,
+                    manifest=manifest_obj,
+                )
+                if audit_ok:
+                    pots_verified = 1
+                else:
+                    pots_downgrade_reason = audit_errors[0] if audit_errors else "strict raw audit failed"
+        # Fail closed if a record claims pots_verified_for_search=true but fails verification.
+        if recon.get("pots_verified_for_search") is True and pots_verified == 0:
+            needs_review = 1
+            headline_review = 1
+            if pots_downgrade_reason:
+                downgrade_tag = f"POTS_VERIFICATION_FAILED: {pots_downgrade_reason}"
+                if downgrade_tag not in flags_list:
+                    flags_list.append(downgrade_tag)
+        if needs_review and not pots_verified:
             quarantined_lpas += 1
 
         if code in lpa_registry:
@@ -429,17 +475,19 @@ def build_index(
                 {
                     "compliance_status": rec["compliance_status"],
                     "publication_date": rec.get("publication_date"),
-                    "unspent_borough_cil_gbp": cil.get("total_unspent_borough_cil_gbp"),
-                    "retained_s106_gbp": (s106.get("para_3i_total_retained_end_of_year") or {}).get("amount_gbp"),
-                    "mayoral_cil_excluded_gbp": cil.get("mayoral_cil_excluded_gbp"),
+                    "unspent_borough_cil_gbp": None if headline_review else cil.get("total_unspent_borough_cil_gbp"),
+                    "retained_s106_gbp": None if headline_review else (s106.get("para_3i_total_retained_end_of_year") or {}).get("amount_gbp"),
+                    "mayoral_cil_excluded_gbp": None if headline_review else cil.get("mayoral_cil_excluded_gbp"),
                     "ncil_open_bidding_window": cil.get("ncil_open_bidding_window"),
                     "needs_human_review": needs_review,
-                    "reconciliation_flags_json": json.dumps(recon.get("flags") or [], ensure_ascii=False),
+                    "headline_needs_review": headline_review,
+                    "pots_verified_for_search": pots_verified,
+                    "reconciliation_flags_json": json.dumps(flags_list, ensure_ascii=False),
                     "source_url": main_url or lpa_registry[code]["source_url"],
                 }
             )
 
-        if rec["compliance_status"] == "missing_2025_26" or needs_review:
+        if not is_published or has_auto_q or (needs_review and not pots_verified):
             continue
 
         seen_city_s106_keys: set[tuple[str, float]] = set()
@@ -579,6 +627,7 @@ def build_index(
                 :lpa_code, :lpa_name, :authority_type, :primary_domain, :compliance_status,
                 :publication_date, :unspent_borough_cil_gbp, :retained_s106_gbp,
                 :mayoral_cil_excluded_gbp, :ncil_open_bidding_window, :needs_human_review,
+                :headline_needs_review, :pots_verified_for_search,
                 :reconciliation_flags_json, :source_url
             )
             """,
@@ -743,8 +792,13 @@ class LCCRetrievalEngine:
                 "latency_ms": elapsed_ms,
             }
 
-        # H4.2: Safe abstention with reconciliation flags if target borough is quarantined
-        if lpa and int(lpa.get("needs_human_review") or 0) == 1:
+        lpa_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(lpas)").fetchall()}
+        has_pots_verified = "pots_verified_for_search" in lpa_cols
+        has_headline_review = "headline_needs_review" in lpa_cols
+        pots_verified_expr = "COALESCE(pots_verified_for_search, 0)" if has_pots_verified else "0"
+        lpa_pots_verified = int(lpa.get("pots_verified_for_search") or 0) if (lpa and has_pots_verified) else 0
+        # H4.2: Safe abstention with reconciliation flags if target borough is fully quarantined
+        if lpa and int(lpa.get("needs_human_review") or 0) == 1 and lpa_pots_verified == 0:
             flags = self._extract_reconciliation_flags(lpa)
             flag_note = "; ".join(flags[:3]) if flags else "Statutory arithmetic/reconciliation discrepancy flagged for human review."
             if lpa["compliance_status"] == "legacy_transition":
@@ -777,7 +831,10 @@ class LCCRetrievalEngine:
         # Build hard SQL filter clauses (guarantees 100% borough isolation)
         clauses: list[str] = []
         params: list[Any] = []
-        clauses.append("lpa_code NOT IN (SELECT lpa_code FROM lpas WHERE needs_human_review = 1)")
+        clauses.append(
+            "lpa_code IN (SELECT lpa_code FROM lpas WHERE compliance_status IN ('published_on_time', 'published_late', 'published_date_unknown') "
+            f"AND (needs_human_review = 0 OR {pots_verified_expr} = 1))"
+        )
         if lpa_code:
             clauses.append("lpa_code = ?")
             params.append(lpa_code)
@@ -918,48 +975,70 @@ class LCCRetrievalEngine:
                 and today <= expiry <= end
             ]
 
+        headline_q_lpas: dict[str, int] = (
+            {
+                r["lpa_code"]: int(r["pv"] or 0)
+                for r in self.conn.execute(
+                    f"SELECT lpa_code, {pots_verified_expr} AS pv FROM lpas "
+                    f"WHERE headline_needs_review = 1 AND (needs_human_review = 0 OR {pots_verified_expr} = 1)"
+                ).fetchall()
+            }
+            if has_headline_review
+            else {}
+        )
+        verified_caveat_text = (
+            "Individual transport pots verified from council source; borough-wide Schedule 2 "
+            "headline totals withheld pending council clarification."
+        )
+        headline_only_caveat_text = (
+            "Borough-wide Schedule 2 headline totals withheld pending council clarification."
+        )
         results = []
         for score, c in fused[:top_k]:
-            results.append(
-                {
-                    "pot_id": c["pot_id"],
-                    "score": round(score, 5),
-                    "lpa_code": c["lpa_code"],
-                    "lpa_name": c["lpa_name"],
-                    "funding_stream": c["funding_stream"],
-                    "category": c["category"],
-                    "status": c["status"],
-                    "amount_gbp": c["amount_gbp"],
-                    "planning_ref": c["planning_ref"],
-                    "site_address": c["site_address"],
-                    "postcode": c["postcode"],
-                    "ward": c["ward"],
-                    "clawback_expiry_date": c["clawback_expiry_date"],
-                    "clawback_months_left": months_until(c["clawback_expiry_date"], today),
-                    "clawback_state": _deadline_state(c["clawback_expiry_date"], today),
-                    "nearest_hotspot": (
-                        {
-                            "id": c["nearest_hotspot_id"],
-                            "name": c["nearest_hotspot_name"],
-                            "distance_m": c["nearest_hotspot_dist_m"],
-                        }
-                        if c["nearest_hotspot_id"]
-                        else None
-                    ),
-                    "description": c["description"],
-                    "source_table_type": c["source_table_type"] if "source_table_type" in c.keys() else None,
-                    "source_doc_sha256": c["source_doc_sha256"] if "source_doc_sha256" in c.keys() else None,
-                    "citation": {
-                        "source_url": c["source_url"],
-                        "page_number": c["page_number"],
-                        "table_ref": c["table_ref"],
-                        "verbatim_row_label": c["verbatim_row_label"],
-                    },
-                }
-            )
+            item: dict[str, Any] = {
+                "pot_id": c["pot_id"],
+                "score": round(score, 5),
+                "lpa_code": c["lpa_code"],
+                "lpa_name": c["lpa_name"],
+                "funding_stream": c["funding_stream"],
+                "category": c["category"],
+                "status": c["status"],
+                "amount_gbp": c["amount_gbp"],
+                "planning_ref": c["planning_ref"],
+                "site_address": c["site_address"],
+                "postcode": c["postcode"],
+                "ward": c["ward"],
+                "clawback_expiry_date": c["clawback_expiry_date"],
+                "clawback_months_left": months_until(c["clawback_expiry_date"], today),
+                "clawback_state": _deadline_state(c["clawback_expiry_date"], today),
+                "nearest_hotspot": (
+                    {
+                        "id": c["nearest_hotspot_id"],
+                        "name": c["nearest_hotspot_name"],
+                        "distance_m": c["nearest_hotspot_dist_m"],
+                    }
+                    if c["nearest_hotspot_id"]
+                    else None
+                ),
+                "description": c["description"],
+                "source_table_type": c["source_table_type"] if "source_table_type" in c.keys() else None,
+                "source_doc_sha256": c["source_doc_sha256"] if "source_doc_sha256" in c.keys() else None,
+                "citation": {
+                    "source_url": c["source_url"],
+                    "page_number": c["page_number"],
+                    "table_ref": c["table_ref"],
+                    "verbatim_row_label": c["verbatim_row_label"],
+                },
+            }
+            if c["lpa_code"] in headline_q_lpas:
+                item["headline_quarantined"] = True
+                item["headline_caveat"] = (
+                    verified_caveat_text if headline_q_lpas[c["lpa_code"]] == 1 else headline_only_caveat_text
+                )
+            results.append(item)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        return {
+        payload: dict[str, Any] = {
             "query": query,
             "borough_filter": lpa["lpa_name"] if lpa else None,
             "lpa_code": lpa_code,
@@ -970,6 +1049,13 @@ class LCCRetrievalEngine:
             "deadline_coverage": deadline_coverage,
             "latency_ms": elapsed_ms,
         }
+        if lpa and lpa_code in headline_q_lpas:
+            payload["headline_quarantined"] = True
+            payload["headline_caveat"] = (
+                verified_caveat_text if headline_q_lpas[lpa_code] == 1 else headline_only_caveat_text
+            )
+            payload["reconciliation_flags"] = self._extract_reconciliation_flags(lpa)
+        return payload
 
 
 def main() -> int:
@@ -985,6 +1071,7 @@ def main() -> int:
         "--sample-data-fixture", action="store_true",
         help="Build the offline synthetic regression fixture without claiming real raw-source provenance",
     )
+    p_build.add_argument("--raw-dir", default=None, type=Path, help="Optional raw/ directory to verify pots_verified_for_search records")
 
     p_query = sub.add_parser("query", help="Run an intelligent borough search query")
     p_query.add_argument("--db", required=True, type=Path)
@@ -998,6 +1085,7 @@ def main() -> int:
         summary = build_index(
             args.parsed_dir, args.lpas, args.hotspots, args.db,
             allow_synthetic_sources=args.sample_data_fixture,
+            raw_dir=args.raw_dir,
         )
         print(json.dumps(summary, indent=2))
         return 0
@@ -1005,7 +1093,7 @@ def main() -> int:
         eng = LCCRetrievalEngine(args.db)
         try:
             out = eng.search(args.q, borough=args.borough, funding_stream=args.stream, top_k=args.top_k)
-            print(json.dumps(out, indent=2))
+            sys.stdout.write(json.dumps(out, indent=2) + "\n")
         finally:
             eng.close()
         return 0
