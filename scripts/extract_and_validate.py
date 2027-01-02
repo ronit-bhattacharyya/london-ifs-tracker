@@ -1377,7 +1377,8 @@ def validate_record(
                     cells_cache[ckey] = _tc.extract_html_table_cells(page_map["html"], "all" if is_bundled_page else pnum) if ft == "html" else load_cells_for_document(doc_path, ft, pages=_parse_cited_page_numbers(pnum))
                 ok_cell, _, cell_msg = verify_cell_citation(
                     amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text,
-                    page_numbers=cited_page_numbers,
+                    page_numbers=cited_page_numbers, status=obj.get("status"),
+                    source_table_type=obj.get("source_table_type"), reporting_basis=obj.get("reporting_basis"),
                 )
                 if not ok_cell:
                     emit_audit(f"[H1.2] {path}: {cell_msg}")

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|(?:£|gbp)\s*1\s*,?\s*000(?!\s*,\s*000)(?:['’]?s)?\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
-_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*1\s*,\s*000\s*,\s*000(?:['’]?s)?\b|(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?!\s*,\s*0{3})(?:['’]?s)?|thousands?)\b|(?:£|gbp)\s*1\s*,?\s*000(?!\s*,\s*000)(?:['’]?s)?\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
+_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:0{3}\s*,\s*0{3}|1\s*,\s*000\s*,\s*000)(?:['’]?s)?\b|(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
@@ -20,6 +20,14 @@ _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NONMONEY_ROW_RE = re.compile(r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|hectares?|population|percentage|percent|rate|ratio|proportion|employees?|jobs?|fte)\b|\bno\b\.?\s*(?:of\b)?", re.I)
+_PERCENT_ROW_RE = re.compile(r"\(\s*%\s*\)")
+_POT_SPEND_HDR_RE = re.compile(r"\b(?:spent|spend|expenditure|payments?|paid)\b", re.I)
+_POT_BALANCE_HDR_RE = re.compile(r"\b(?:remaining|unspent|balance|available)\b", re.I)
+_POT_RECEIPT_HDR_RE = re.compile(r"\b(?:receipts?|received|income)\b", re.I)
+_POT_SECURED_HDR_RE = re.compile(r"\bsecured\b", re.I)
+_POT_ALLOCATED_NOT_SPENT_RE = re.compile(r"\ballocated\s+not\s+spent\b", re.I)
+_PERIOD_CURRENT_RE = re.compile(r"\b(?:in[\s-]year|during\s+\d{4}/\d{2}|this\s+year)\b", re.I)
+_PERIOD_CUMULATIVE_RE = re.compile(r"\b(?:cumulative|prior\s+year|previous\s+year|to\s+date|year\s+ended)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -64,7 +72,7 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, 
     header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
     mixed_unit_context = _MIXED_UNIT_RE.search(context + " " + conflict_context) and (_CURRENCY_RE.search(context + " " + conflict_context) or _THOUSANDS_RE.search(context + " " + conflict_context))
     conflicting_units = page_scale_conflict or header_scale_conflict or mixed_unit_context
-    if (_NONMONEY_HDR_RE.search(hdr) or _NONMONEY_ROW_RE.search(row_label)
+    if (_NONMONEY_HDR_RE.search(hdr) or _NONMONEY_ROW_RE.search(row_label) or _PERCENT_ROW_RE.search(row_label)
             or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
             or _BILLIONS_RE.search(hdr + " " + context + " " + conflict_context) or conflicting_units):
         return None
@@ -92,8 +100,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
     table_qualifiers = [
         match.group(0)
         for _, match in sorted(
-            [(match.start(), match) for pattern in (_TABLE_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(table_context)]
-            + [(match.start() + len(table_context) + 1, match) for pattern in (_TABLE_HEADER_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(" ".join(headers))],
+            [(match.start(), match) for pattern in (_TABLE_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(table_context)],
             key=lambda item: item[0],
         )
     ]
@@ -107,9 +114,17 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
         first = " ".join(row[0].split()) if row else ""
         if not first:
             return []
-        row_label = f"{section_label} / {first}" if section_label else first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
+            header_qualifiers = list(dict.fromkeys(
+                match.group(0)
+                for pattern in (_TABLE_HEADER_QUALIFIER_RE, _TABLE_PERIOD_RE)
+                for match in pattern.finditer(hdr)
+            ))
+            existing_cell_context = section_label.casefold()
+            header_qualifiers = [qualifier for qualifier in header_qualifiers if qualifier.casefold() not in existing_cell_context]
+            cell_section_label = " / ".join([*header_qualifiers, *([section_label] if section_label else [])])
+            row_label = f"{cell_section_label} / {first}" if cell_section_label else first
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
             cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label)))
     return cells
@@ -272,10 +287,10 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                     break
                 context_node = context_node.parent
                 continue
-            if not isinstance(prev, Tag) or prev.name not in {"p", "h1", "h2", "h3"}:
+            if not isinstance(prev, Tag) or prev.name not in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
                 break
             context_parts.append(prev.get_text(" ", strip=True))
-            if prev.name in {"h1", "h2", "h3"}:
+            if prev.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
                 break
             context_node = prev
         adjacent_context = " ".join(reversed(context_parts))
@@ -290,11 +305,54 @@ def _norm_text(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
+def _column_semantic_conflict(
+    col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None
+) -> str:
+    header = col_header.casefold()
+    spent = bool(_POT_SPEND_HDR_RE.search(header))
+    balance = bool(_POT_BALANCE_HDR_RE.search(header))
+    receipt = bool(_POT_RECEIPT_HDR_RE.search(header))
+    secured = bool(_POT_SECURED_HDR_RE.search(header))
+    allocated_not_spent = bool(_POT_ALLOCATED_NOT_SPENT_RE.search(header))
+    status_key = (status or "").casefold()
+    source_key = (source_table_type or "").casefold()
+    basis_key = (reporting_basis or "").casefold()
+
+    conflict = (
+        status_key in {"unallocated", "allocated_unspent"}
+        and spent
+        and not (status_key == "allocated_unspent" and allocated_not_spent)
+    ) or (status_key == "unallocated" and allocated_not_spent)
+    conflict = conflict or (status_key == "spent_in_year" and (balance or secured or receipt))
+    conflict = conflict or (status_key == "secured_not_received" and (spent or balance))
+    conflict = conflict or (source_key == "remaining_balance" and spent and not allocated_not_spent)
+    conflict = conflict or (source_key == "in_year_spend" and (balance or receipt or secured))
+    conflict = conflict or (source_key == "in_year_receipts" and (spent or balance or secured))
+    conflict = conflict or (source_key == "secured_agreement" and (spent or balance))
+    conflict = conflict or (basis_key == "in_year" and bool(_PERIOD_CUMULATIVE_RE.search(header)))
+    conflict = conflict or (basis_key == "cumulative" and bool(_PERIOD_CURRENT_RE.search(header)))
+    if not conflict:
+        return ""
+    details = ", ".join(
+        value for value in (
+            f"status={status!r}" if status else "",
+            f"source_table_type={source_table_type!r}" if source_table_type else "",
+            f"reporting_basis={reporting_basis!r}" if reporting_basis else "",
+        ) if value
+    )
+    return f"column header {col_header!r} conflicts with reported {details}"
+
+
 def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[TableCell], *,
     col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None,
-    page_numbers: set[int | str] | None = None) -> tuple[bool, TableCell | None, str]:
+    page_numbers: set[int | str] | None = None, status: str | None = None,
+    source_table_type: str | None = None, reporting_basis: str | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
+    if conflict := _column_semantic_conflict(
+        col_header, status=status, source_table_type=source_table_type, reporting_basis=reporting_basis
+    ):
+        return False, None, conflict
     cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label) and (page_numbers is None or c.page_number in page_numbers)]
     if len(cands) != 1:
         return False, None, f"{'ambiguous duplicate' if cands else 'no'} cell for table_id={table_id!r}, col_header={col_header!r}, row_label={row_label!r}"

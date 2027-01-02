@@ -464,6 +464,16 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
 
     ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
+    wrong_status_column = copy.deepcopy(rec)
+    wrong_status_pot = wrong_status_column["transport_and_active_travel_pots"][0]
+    wrong_status_pot["status"] = "unallocated"
+    wrong_status_pot["source_table_type"] = "remaining_balance"
+    wrong_status_pot["citation"]["col_header"] = "Spent (£)"
+    ok_status, status_errors, _ = validate_record(
+        wrong_status_column, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_status is False
+    assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors)
     missing = copy.deepcopy(rec)
     missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
     assert any("non-derived amount requires" in error for error in validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])

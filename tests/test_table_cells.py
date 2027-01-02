@@ -249,6 +249,12 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Project", "Mayoral CIL (£)"], ["Cycleway", "250"]], "all", "header_qualifier"
     )
     assert header_qualifier[1].row_label == "Mayoral CIL / Cycleway"
+    paired_headers = table_cells._grid_to_cells(
+        [["Project", "Borough CIL (£)", "Mayoral CIL (£)"], ["Cycleway", "250", "100"]],
+        "all", "paired_headers",
+    )
+    assert paired_headers[1].row_label == "Borough CIL / Cycleway"
+    assert paired_headers[2].row_label == "Mayoral CIL / Cycleway"
     period_caption = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "period_caption",
         table_context="2024/25 cumulative receipts (£)",
@@ -295,6 +301,12 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "wrapper-context",
     )
     assert wrapper_heading[1].row_label == "Mayoral CIL / Cycleway"
+    h4_context = table_cells.extract_html_table_cells(
+        "<section id='h4-context'><h4>Mayoral CIL</h4><table id='h4-table'>"
+        "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "h4-context",
+    )
+    assert h4_context[1].row_label == "Mayoral CIL / Cycleway"
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -340,6 +352,22 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[1].unit_scale is None
     assert table_cells._THOUSANDS_RE.search("Amounts in £1,000,000") is None
     assert table_cells._MILLIONS_RE.search("Amounts in £1,000,000") is not None
+    assert table_cells._THOUSANDS_RE.search("Amount (£000,000)") is None
+    assert table_cells._MILLIONS_RE.search("Amount (£000,000)") is not None
+    percentage_row = table_cells._grid_to_cells(
+        [["Row", "Value"], ["Administration (%)", "5"]], "all", "percentage_row",
+        global_unit_context="Financial statistics (£ where applicable)",
+    )
+    assert percentage_row[1].unit_scale is None
+
+    spent_cells = table_cells._grid_to_cells(
+        [["Project", "Spent (£)"], ["Cycleway", "250"]], "all", "status_mismatch"
+    )
+    ok_status, _, status_msg = table_cells.verify_cell_citation(
+        250, "Cycleway", spent_cells, col_header="Spent (£)", table_id="status_mismatch",
+        status="unallocated", source_table_type="remaining_balance",
+    )
+    assert not ok_status and "conflicts with reported status='unallocated'" in status_msg
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
