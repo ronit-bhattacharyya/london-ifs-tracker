@@ -259,6 +259,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         context_parts: list[str] = []
         context_node: Tag = tbl
         depth = 0
+        heading_level: int | None = None
         while context_node.parent is not None and len(context_parts) < 4 and depth < 8:
             depth += 1
             prev = context_node.previous_sibling
@@ -272,9 +273,12 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
             if not isinstance(prev, Tag):
                 break
             if prev.name in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
-                context_parts.append(prev.get_text(" ", strip=True))
                 if prev.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-                    break
+                    current_heading_level = int(prev.name[1])
+                    if heading_level is not None and current_heading_level >= heading_level:
+                        break
+                    heading_level = current_heading_level
+                context_parts.append(prev.get_text(" ", strip=True))
             elif prev.name not in {"div", "section", "article", "main", "aside", "header", "footer"}:
                 break
             context_node = prev
@@ -322,9 +326,10 @@ def _column_semantic_conflict(
         and spent
         and not (status_key == "allocated_unspent" and allocated_not_spent)
     ) or (status_key == "unallocated" and (allocated or allocated_not_spent))
+    conflict = conflict or (status_key in {"unallocated", "allocated_unspent"} and secured)
     conflict = conflict or (status_key == "spent_in_year" and (balance or secured or receipt))
     conflict = conflict or (status_key == "secured_not_received" and (spent or balance))
-    conflict = conflict or (source_key == "remaining_balance" and (spent or receipt) and not allocated_not_spent)
+    conflict = conflict or (source_key == "remaining_balance" and (spent or receipt or secured) and not allocated_not_spent)
     conflict = conflict or (source_key == "in_year_spend" and (balance or receipt or secured))
     conflict = conflict or (source_key == "in_year_receipts" and (spent or balance or secured))
     conflict = conflict or (source_key == "secured_agreement" and (spent or balance))

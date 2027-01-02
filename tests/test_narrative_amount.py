@@ -116,3 +116,7 @@ def test_strict_raw_audit_checks_the_quoted_sentence(tmp_path: Path, sentence: s
         for error in errors
     )
     assert missing_amount is not passes
+    if passes:
+        assert not any(
+            "cil.para_1l_i_retained_in_year_strategic" in error for error in errors
+        ), errors

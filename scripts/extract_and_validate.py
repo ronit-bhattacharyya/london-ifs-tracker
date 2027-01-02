@@ -1357,6 +1357,13 @@ def validate_record(
                         elif audit.ocr_required:
                             emit_raw_audit(f"[H1.2] {path}: cited page {p} is image-only/near-empty (ocr_required)")
 
+            amount_found_on_page = _amount_appears_on_page(float(amt), page_text)
+            prose_only_strategic_remainder = (
+                not is_derived
+                and path == "cil.para_1l_i_retained_in_year_strategic"
+                and not amount_found_on_page
+                and _positive_strategic_remainder_in_prose(float(amt), lbl, page_text)
+            )
             if is_derived:
                 formula = _derived_formula(str(obj.get("derivation_note") or ""))
                 if formula is None:
@@ -1368,10 +1375,7 @@ def validate_record(
                 for operand in operands:
                     if not _amount_appears_on_page(operand, page_text):
                         emit_raw_audit(f"[H1.2] {path}: derivation component (£{operand:,.2f}) not found on cited page {pnum}")
-            elif not _amount_appears_on_page(float(amt), page_text) and not (
-                path == "cil.para_1l_i_retained_in_year_strategic"
-                and _positive_strategic_remainder_in_prose(float(amt), lbl, page_text)
-            ):
+            elif not amount_found_on_page and not prose_only_strategic_remainder:
                 emit_raw_audit(
                     f"[H1.2] {path}: non-derived amount_gbp (£{float(amt):,.2f}) not found verbatim on cited page {pnum}"
                 )
@@ -1384,9 +1388,9 @@ def validate_record(
                     )
 
             col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
-            if not is_derived and not all((col_hdr, table_id, raw_cell_text)):
+            if not is_derived and not prose_only_strategic_remainder and not all((col_hdr, table_id, raw_cell_text)):
                 emit_raw_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
-            elif not is_derived and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
+            elif not is_derived and not prose_only_strategic_remainder and (doc_path := raw_paths_by_url.get(_source_url_key(src_url))):
                 ckey = (doc_path, str(pnum), _source_url_key(src_url))
                 bundle_label = bundle_labels_by_url.get(_source_url_key(src_url), "")
                 is_bundled_page = ft == "html" and str(pnum).strip() == bundle_label and bool(bundle_label)

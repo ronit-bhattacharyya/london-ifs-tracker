@@ -444,6 +444,18 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "h4-context",
     )
     assert h4_context[1].row_label == "Cycleway"
+    nested_headings = table_cells.extract_html_table_cells(
+        "<section id='nested-headings'><h2>Mayoral CIL</h2><h3>Receipts</h3>"
+        "<table id='nested-heading-table'><tr><th>Project</th><th>Amount (£)</th></tr>"
+        "<tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "nested-headings",
+    )
+    nested_context = next(cell for cell in nested_headings if cell.col_index == 1).table_context
+    assert "Mayoral CIL" in nested_context and "Receipts" in nested_context
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", nested_headings, col_header="Amount (£)", table_id="nested-heading-table",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -530,6 +542,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
         status="unallocated", source_table_type="remaining_balance",
     )
     assert not ok_allocated and "conflicts with reported" in allocated_msg
+    secured_cells = table_cells._grid_to_cells(
+        [["Project", "Secured (£)"], ["Cycleway", "250"]], "all", "secured_unallocated"
+    )
+    ok_secured, _, secured_msg = table_cells.verify_cell_citation(
+        250, "Cycleway", secured_cells, col_header="Secured (£)", table_id="secured_unallocated",
+        status="unallocated", source_table_type="remaining_balance",
+    )
+    assert not ok_secured and "conflicts with reported" in secured_msg
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
