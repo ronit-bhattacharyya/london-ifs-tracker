@@ -568,7 +568,12 @@ def _replace_staged_index(
                         dst_dir_fd=target_directory, follow_symlinks=True)
                 published_descriptor: int | None = None
                 try:
-                    published_descriptor = os.open(target_path.name, source_flags, dir_fd=target_directory)
+                    verification_flags = (
+                        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+                    )
+                    published_descriptor = os.open(
+                        target_path.name, verification_flags, dir_fd=target_directory
+                    )
                     published_file = os.fstat(published_descriptor)
                     if ((published_file.st_dev, published_file.st_ino)
                             != (source_file.st_dev, source_file.st_ino)):
@@ -587,9 +592,27 @@ def _replace_staged_index(
                         )
                     except FileNotFoundError:
                         pass
+                    except OSError:
+                        # A successful no-replace link created this name. Supported
+                        # publishers hold the private destination workspace exclusively.
+                        try:
+                            os.unlink(target_path.name, dir_fd=target_directory)
+                        except FileNotFoundError:
+                            pass
+                        except OSError as cleanup_error:
+                            raise RuntimeError(
+                                "Could not remove the staged entry after publication verification failed."
+                            ) from cleanup_error
                     else:
                         if (current.st_dev, current.st_ino) == (source_file.st_dev, source_file.st_ino):
-                            os.unlink(target_path.name, dir_fd=target_directory)
+                            try:
+                                os.unlink(target_path.name, dir_fd=target_directory)
+                            except FileNotFoundError:
+                                pass
+                            except OSError as cleanup_error:
+                                raise RuntimeError(
+                                    "Could not remove the staged entry after publication verification failed."
+                                ) from cleanup_error
                     raise
                 finally:
                     if published_descriptor is not None:

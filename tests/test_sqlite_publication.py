@@ -193,7 +193,11 @@ def test_promotion_lock_covers_configured_database_through_directory_symlink(tmp
     monkeypatch.setenv("LCC_DB_PATH", str(configured / "live.db"))
 
     with promotion_lock(other_data):
+        assert (other_data / ".lcc-promotion.lock").is_dir()
+        assert (canonical / ".lcc-promotion.lock").is_dir()
         publication._require_promotion_lock(canonical)
+        with pytest.raises(RuntimeError, match="active promotion_lock"):
+            publication._require_promotion_lock(tmp_path / "unlocked")
 
 
 def test_child_cannot_impersonate_an_active_promotion_lock(tmp_path):

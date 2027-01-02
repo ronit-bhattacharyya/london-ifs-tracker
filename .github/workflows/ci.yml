@@ -73,9 +73,10 @@ jobs:
         if: runner.os == 'Linux'
         run: >-
           python -m pytest -q
+          tests/test_api.py::test_linux_descriptor_publication_environment_is_available
           tests/test_api.py::test_staging_build_rejects_resolved_name_of_dangling_configured_symlink
           tests/test_api.py::test_build_index_removes_linux_publication_if_staged_content_changes_after_link
-          tests/test_api.py::test_build_index_fails_closed_if_linux_descriptor_path_disappears_during_link
+          tests/test_api.py::test_build_index_removes_linux_publication_if_verification_open_fails_after_link
 
       - name: Run offline fixture retrieval regression gate
         run: |

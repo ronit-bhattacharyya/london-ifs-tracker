@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -437,26 +439,44 @@ def test_build_index_removes_linux_publication_if_staged_content_changes_after_l
     target = tmp_path / "staging" / "changed-stage.db"
     target.parent.mkdir()
     real_link = os.link
+    mutation_confirmed = {"same_inode": False, "digest_changed": False}
 
     def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
         conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
         return {}
 
     def link_then_mutate(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        source_before = os.stat(source)
+        digest_before = hashlib.sha256(Path(source).read_bytes()).digest()
         real_link(source, destination, **kwargs)
+        published_before = target.stat()
+        assert (source_before.st_dev, source_before.st_ino) == (published_before.st_dev, published_before.st_ino)
         with open(source, "r+b") as staged:
             staged.seek(0)
-            staged.write(b"changed-after-link")
+            staged.write(b"\x00")
+        source_after = os.stat(source)
+        published_after = target.stat()
+        mutation_confirmed["same_inode"] = (
+            (source_after.st_dev, source_after.st_ino) == (published_after.st_dev, published_after.st_ino)
+        )
+        mutation_confirmed["digest_changed"] = hashlib.sha256(Path(source).read_bytes()).digest() != digest_before
 
     monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
     monkeypatch.setattr(retrieval_engine.os, "link", link_then_mutate)
     with pytest.raises(RuntimeError, match="content changed during publication"):
         retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
 
+    assert mutation_confirmed == {"same_inode": True, "digest_changed": True}
     assert not target.exists()
 
 
-def test_build_index_fails_closed_if_linux_descriptor_path_disappears_during_link(
+def test_linux_descriptor_publication_environment_is_available() -> None:
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Only Linux uses descriptor-based hardlink publication")
+    assert Path("/proc/self/fd").is_dir()
+
+
+def test_build_index_removes_linux_publication_if_verification_open_fails_after_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if not Path("/proc/self/fd").is_dir():
@@ -469,14 +489,27 @@ def test_build_index_fails_closed_if_linux_descriptor_path_disappears_during_lin
         conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
         return {}
 
-    def fail_link(*_args: object, **_kwargs: object) -> None:
-        raise FileNotFoundError("descriptor path disappeared")
+    real_link = os.link
+    real_open = os.open
+    link_created = False
+
+    def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        nonlocal link_created
+        real_link(source, destination, **kwargs)
+        link_created = True
+
+    def fail_verification_open(path: str | os.PathLike[str], flags: int, **kwargs: object) -> int:
+        if link_created and path == target.name and kwargs.get("dir_fd") is not None:
+            raise FileNotFoundError("published entry verification failed")
+        return real_open(path, flags, **kwargs)
 
     monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
-    monkeypatch.setattr(retrieval_engine.os, "link", fail_link)
-    with pytest.raises(FileNotFoundError, match="descriptor path disappeared"):
+    monkeypatch.setattr(retrieval_engine.os, "link", create_link)
+    monkeypatch.setattr(retrieval_engine.os, "open", fail_verification_open)
+    with pytest.raises(FileNotFoundError, match="published entry verification failed"):
         retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
 
+    assert link_created
     assert not target.exists()
 
 
