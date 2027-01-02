@@ -245,6 +245,18 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells.verify_cell_citation(
         250, "Mayoral CIL / Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
     )[0]
+    header_qualifier = table_cells._grid_to_cells(
+        [["Project", "Mayoral CIL (£)"], ["Cycleway", "250"]], "all", "header_qualifier"
+    )
+    assert header_qualifier[1].row_label == "Mayoral CIL / Cycleway"
+    period_caption = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["Receipts", "250"]], "all", "period_caption",
+        table_context="2024/25 cumulative receipts (£)",
+    )
+    assert period_caption[1].row_label == "2024/25 / cumulative / Receipts"
+    assert not table_cells.verify_cell_citation(
+        250, "Receipts", period_caption, col_header="Amount (£)", table_id="period_caption"
+    )[0]
     for qualifier in ("MCIL2", "Crossrail"):
         protected_caption = table_cells.extract_html_table_cells(
             f"<table id='{qualifier.lower()}'><caption>{qualifier} receipts (£)</caption>"
@@ -276,6 +288,13 @@ def test_table_units_and_layouts_fail_closed() -> None:
     separated_cell = next(cell for cell in separated_context if cell.col_index == 1)
     assert separated_cell.row_label == "Mayoral CIL / Cycleway"
     assert separated_cell.unit_scale is None
+    wrapper_heading = table_cells.extract_html_table_cells(
+        "<section id='wrapper-context'><h2>Mayoral CIL receipts (£)</h2><div>"
+        "<table id='wrapped-table'><tr><th>Project</th><th>Amount</th></tr>"
+        "<tr><td>Cycleway</td><td>250</td></tr></table></div></section>",
+        "wrapper-context",
+    )
+    assert wrapper_heading[1].row_label == "Mayoral CIL / Cycleway"
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -330,9 +349,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
         global_unit_context="Financial statistics (£ where applicable)",
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
-        [["Row", "Value"], ["Admin expenses (5%)", "5"]], "all", "admin_rate",
+        [["Row", "Value"], ["Rate (%)", "5"]], "all", "admin_rate",
         global_unit_context="Financial statistics (£ where applicable)",
-    )[1].unit_scale == 1
+    )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "Not spent (£)"], ["Cycleway", "250"]], "all", "not_spent"
     )[1].unit_scale == 1

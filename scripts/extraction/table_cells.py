@@ -14,10 +14,12 @@ _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
 _TABLE_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?|cil|scil|ncil|s106)\b", re.I)
+_TABLE_HEADER_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?)\b", re.I)
+_TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b|\b(?:cumulative|in[\s-]year|year[\s-]to[\s-]date|prior[\s-]year|previous[\s-]year|year\s+ended)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
-_NONMONEY_ROW_RE = re.compile(r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte)\b|\bno\b\.?\s*(?:of\b)?", re.I)
+_NONMONEY_ROW_RE = re.compile(r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|hectares?|population|percentage|percent|rate|ratio|proportion|employees?|jobs?|fte)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
@@ -87,7 +89,15 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             boxes.pop(1)
     elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
         return []
-    table_qualifiers = list(dict.fromkeys(match.group(0) for match in _TABLE_QUALIFIER_RE.finditer(table_context)))
+    table_qualifiers = [
+        match.group(0)
+        for _, match in sorted(
+            [(match.start(), match) for pattern in (_TABLE_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(table_context)]
+            + [(match.start() + len(table_context) + 1, match) for pattern in (_TABLE_HEADER_QUALIFIER_RE, _TABLE_PERIOD_RE) for match in pattern.finditer(" ".join(headers))],
+            key=lambda item: item[0],
+        )
+    ]
+    table_qualifiers = list(dict.fromkeys(table_qualifiers))
     existing_context = section_label.casefold()
     table_qualifiers = [qualifier for qualifier in table_qualifiers if qualifier.casefold() not in existing_context]
     if table_qualifiers:
@@ -250,16 +260,24 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
         context_parts: list[str] = []
-        prev = tbl.previous_sibling
-        while prev is not None and len(context_parts) < 4:
+        context_node: Tag = tbl
+        depth = 0
+        while context_node.parent is not None and len(context_parts) < 4 and depth < 8:
+            depth += 1
+            prev = context_node.previous_sibling
             while isinstance(prev, NavigableString) and not str(prev).strip():
                 prev = prev.previous_sibling
+            if prev is None:
+                if context_node.parent.name in {"body", "html"}:
+                    break
+                context_node = context_node.parent
+                continue
             if not isinstance(prev, Tag) or prev.name not in {"p", "h1", "h2", "h3"}:
                 break
             context_parts.append(prev.get_text(" ", strip=True))
             if prev.name in {"h1", "h2", "h3"}:
                 break
-            prev = prev.previous_sibling
+            context_node = prev
         adjacent_context = " ".join(reversed(context_parts))
         unit_context = adjacent_context if allow_adjacent_context else ""
         conflict_context = adjacent_context if not allow_adjacent_context else ""
