@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -414,10 +416,11 @@ def test_build_index_does_not_publish_replaced_staged_name(
     def replace_staged_name(
         source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object
     ) -> None:
-        opened_path = Path(source).resolve(strict=True)
-        original_path = opened_path.with_name("built-original.db")
-        opened_path.rename(original_path)
-        opened_path.symlink_to("attacker-controlled.db")
+        if str(source).startswith("/proc/self/fd/"):
+            opened_path = Path(source).resolve(strict=True)
+            original_path = opened_path.with_name("built-original.db")
+            opened_path.rename(original_path)
+            opened_path.symlink_to("attacker-controlled.db")
         real_link(source, destination, **kwargs)
 
     monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
@@ -426,6 +429,261 @@ def test_build_index_does_not_publish_replaced_staged_name(
 
     with sqlite3.connect(target) as conn:
         assert conn.execute("SELECT value FROM meta WHERE key='fixture'").fetchone()[0] == "staged index"
+
+
+def test_build_index_removes_temporary_publication_if_staged_content_changes_after_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "changed-stage.db"
+    target.parent.mkdir()
+    real_link = os.link
+    mutation_confirmed = {"same_inode": False, "digest_changed": False}
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def link_then_mutate(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        source_before = os.stat(source)
+        digest_before = hashlib.sha256(Path(source).read_bytes()).digest()
+        real_link(source, destination, **kwargs)
+        published_before = os.stat(destination, dir_fd=kwargs.get("dst_dir_fd"), follow_symlinks=False)
+        assert (source_before.st_dev, source_before.st_ino) == (published_before.st_dev, published_before.st_ino)
+        with open(source, "r+b") as staged:
+            staged.seek(0)
+            staged.write(b"\x00")
+        source_after = os.stat(source)
+        published_after = os.stat(destination, dir_fd=kwargs.get("dst_dir_fd"), follow_symlinks=False)
+        mutation_confirmed["same_inode"] = (
+            (source_after.st_dev, source_after.st_ino) == (published_after.st_dev, published_after.st_ino)
+        )
+        mutation_confirmed["digest_changed"] = hashlib.sha256(Path(source).read_bytes()).digest() != digest_before
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", link_then_mutate)
+    with pytest.raises(RuntimeError, match="content changed during publication"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert mutation_confirmed == {"same_inode": True, "digest_changed": True}
+    assert not target.exists()
+    assert list(target.parent.iterdir()) == []
+
+
+def test_build_index_detects_staged_content_change_between_prelink_hash_and_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "changed-before-link.db"
+    target.parent.mkdir()
+    real_hash = retrieval_engine._sha256_file_descriptor
+    hash_calls = 0
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def hash_then_mutate(file_descriptor: int) -> str:
+        nonlocal hash_calls
+        digest = real_hash(file_descriptor)
+        hash_calls += 1
+        if hash_calls == 1:
+            with open(Path("/proc/self/fd") / str(file_descriptor), "r+b") as staged:
+                staged.seek(0)
+                staged.write(b"\x00")
+        return digest
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine, "_sha256_file_descriptor", hash_then_mutate)
+    with pytest.raises(RuntimeError, match="content changed during publication"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert hash_calls == 2
+    assert not target.exists()
+    assert list(target.parent.iterdir()) == []
+
+
+def test_linux_descriptor_publication_environment_is_available() -> None:
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Only Linux uses descriptor-based hardlink publication")
+    assert Path("/proc/self/fd").is_dir()
+
+
+def test_build_index_does_not_publish_when_temporary_entry_stat_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "missing-proc-fd.db"
+    target.parent.mkdir()
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    real_link = os.link
+    real_stat = os.stat
+    link_created = False
+
+    def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        nonlocal link_created
+        real_link(source, destination, **kwargs)
+        link_created = True
+
+    def fail_target_stat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
+        if link_created and kwargs.get("dir_fd") is not None:
+            raise FileNotFoundError("temporary entry inspection failed")
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", create_link)
+    monkeypatch.setattr(retrieval_engine.os, "stat", fail_target_stat)
+    with pytest.raises(FileNotFoundError, match="temporary entry inspection failed"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert link_created
+    assert not target.exists()
+    assert list(target.parent.iterdir()) == []
+
+
+def test_build_index_does_not_publish_when_temporary_entry_identity_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "mismatched-target.db"
+    target.parent.mkdir()
+    real_stat = os.stat
+    real_link = os.link
+    link_created = False
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        nonlocal link_created
+        real_link(source, destination, **kwargs)
+        link_created = True
+
+    def report_different_target_inode(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> os.stat_result:
+        current = real_stat(path, *args, **kwargs)
+        if link_created and kwargs.get("dir_fd") is not None:
+            fields = list(current)
+            fields[1] += 1
+            return os.stat_result(fields)
+        return current
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", create_link)
+    monkeypatch.setattr(retrieval_engine.os, "stat", report_different_target_inode)
+    with pytest.raises(RuntimeError, match="does not match the opened staged file"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert link_created
+    assert not target.exists()
+    assert list(target.parent.iterdir()) == []
+
+
+def test_build_index_preserves_verification_error_if_private_link_cleanup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "cleanup-failure.db"
+    target.parent.mkdir()
+    real_link = os.link
+    real_stat = os.stat
+    real_unlink = os.unlink
+    link_created = False
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        nonlocal link_created
+        real_link(source, destination, **kwargs)
+        link_created = True
+
+    def fail_temporary_stat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
+        if link_created and kwargs.get("dir_fd") is not None:
+            raise FileNotFoundError("verification stat failed")
+        return real_stat(path, *args, **kwargs)
+
+    def fail_temporary_unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
+        if kwargs.get("dir_fd") is not None and str(path).startswith(".lcc-publish-"):
+            raise PermissionError("private cleanup denied")
+        real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", create_link)
+    monkeypatch.setattr(retrieval_engine.os, "stat", fail_temporary_stat)
+    monkeypatch.setattr(retrieval_engine.os, "unlink", fail_temporary_unlink)
+    with pytest.raises(FileNotFoundError, match="verification stat failed") as exc_info:
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert any("private temporary staging link" in note for note in exc_info.value.__notes__)
+    assert not target.exists()
+    temporary_entries = list(target.parent.glob(".lcc-publish-*.tmp"))
+    assert len(temporary_entries) == 1
+    real_unlink(temporary_entries[0])
+
+
+def test_build_index_fails_closed_if_linux_descriptor_link_fails_before_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "missing-descriptor.db"
+    target.parent.mkdir()
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def fail_link(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError("descriptor path disappeared before link")
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", fail_link)
+    with pytest.raises(FileNotFoundError, match="descriptor path disappeared before link"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert not target.exists()
+
+
+def test_linux_staged_index_publication_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    if not hasattr(os, "mkfifo") or not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires a Linux FIFO and descriptor-based publication")
+    source_dir, destination_dir = tmp_path / "source", tmp_path / "destination"
+    source_dir.mkdir()
+    destination_dir.mkdir()
+    staged = source_dir / "not-a-database.db"
+    os.mkfifo(staged)
+    source_info, destination_info = source_dir.stat(), destination_dir.stat()
+    staged_info = staged.lstat()
+
+    with pytest.raises(ValueError, match="regular file"):
+        retrieval_engine._replace_staged_index(
+            staged,
+            destination_dir / "target.db",
+            staged_directory_identity=(source_info.st_dev, source_info.st_ino),
+            staged_file_identity=(staged_info.st_dev, staged_info.st_ino),
+            destination_directory_identity=(destination_info.st_dev, destination_info.st_ino),
+        )
+
+    assert list(destination_dir.iterdir()) == []
 
 
 def test_build_index_places_private_stage_on_destination_filesystem(
