@@ -15,21 +15,21 @@ def test_cell_parsing_and_html_verification(tmp_path) -> None:
     scaled = "<table id='scaled'><tr><th colspan='2'>Amounts (£000s)</th></tr><tr><th>Project</th><th>Unspent</th></tr><tr><td>Cycleway</td><td>250.000</td></tr></table>"
     cells = table_cells.extract_html_table_cells(scaled)
     assert table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Unspent", table_id="scaled")[0] and not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Unspent", table_id="scaled")[0] and not table_cells.verify_cell_citation(250000, "Cycleway", [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)], col_header="Unspent", table_id="scaled")[0]
-    mixed = table_cells._grid_to_cells([["Row", "CIL (£000s)", "S106 (£)"], ["Cycleway", "250.000", "250"]], "all", "mixed")
-    assert table_cells.verify_cell_citation(250000, "Cycleway", mixed, col_header="CIL (£000s)", table_id="mixed")[0] and table_cells.verify_cell_citation(250, "Cycleway", mixed, col_header="S106 (£)", table_id="mixed")[0]
-    for rows, label in (([["Row", "Amount"], ["Section", ""], ["Cycleway", "£250"]], "Cycleway"), ([["Row", "Amount"], ["Old", "-"], ["New", "£250"]], "New")):
-        assert table_cells.verify_cell_citation(250, label, table_cells._grid_to_cells(rows, "all", "first"), col_header="Amount", table_id="first")[0]
+    assert table_cells.verify_cell_citation(250000, "Cycleway", table_cells._grid_to_cells([["Row", "CIL (£000s)", "S106 (£)"], ["Cycleway", "250.000", "250"]], "all", "mixed"), col_header="CIL (£000s)", table_id="mixed")[0] and table_cells.verify_cell_citation(250, "Cycleway", table_cells._grid_to_cells([["Row", "CIL (£000s)", "S106 (£)"], ["Cycleway", "250.000", "250"]], "all", "mixed"), col_header="S106 (£)", table_id="mixed")[0]
+    for rows, label, amount in (([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Cycleway", 250), ([["Row", "Amount (£)"], ["Old", "-"], ["New", "£250"]], "New", 250), ([["Row", "Amount"], ["Amounts £000s", ""], ["Cycleway", "250.000"]], "Cycleway", 250000)):
+        assert table_cells.verify_cell_citation(amount, label, table_cells._grid_to_cells(rows, "all", "first"), col_header=rows[0][1], table_id="first")[0]
     for bad in ("<tr><th></th><th>Unspent</th></tr>", "<tr><th colspan='2'>Project / Unspent</th></tr>", "<tr><th>Project</th><th>Balance</th><th>Balance</th></tr>"):
         assert not table_cells.extract_html_table_cells(f"<table><tr><th>Project</th><th>Balance</th></tr>{bad}<tr><td>Cycleway</td><td>£250</td><td>£250</td></tr></table>")
-    title = table_cells.extract_html_table_cells("<table id='title'><tr><th colspan='2'>Cycle Fund (£000s)</th></tr><tr><th>Project</th><th>Unspent</th></tr><tr><td>Cycleway</td><td>250.000</td></tr></table>")
+    title = table_cells.extract_html_table_cells("<table id='title'><tr><th colspan='2'>Cycle Fund (£000s)</th></tr><tr><th>Project</th><th>Unspent</th></tr><tr><th scope='row'>Cycleway</th><td>250.000</td></tr></table>")
     assert table_cells.verify_cell_citation(250000, "Cycleway", title, col_header="Unspent", table_id="title")[0]
-    assert not table_cells.verify_cell_citation(250000, "Cycleway", [table_cells.TableCell("all", "title", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)], col_header="Unspent", table_id="title")[0]
+    assert not table_cells.verify_cell_citation(250000, "Cycleway", [table_cells.TableCell("all", "title", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)], col_header="Unspent", table_id="title")[0] and not table_cells.verify_cell_citation(2.99, "Cycleway", table_cells._grid_to_cells([["Row", "Amount (£m)"], ["Cycleway", "2.99"]], "all", "million"), col_header="Amount (£m)", table_id="million")[0] and not table_cells.verify_cell_citation(250, "Cycleway", table_cells._grid_to_cells([["Row", "Number of dwellings"], ["Cycleway", "250"]], "all", "units"), col_header="Number of dwellings", table_id="units")[0]
     p, doc = tmp_path / "ifs.docx", Document()
     tbl = doc.add_table(rows=2, cols=2)
     for r, values in enumerate((("Row", "Retained Balance"), ("Strategic CIL Cycling", "£125,000.00"))):
         for c, value in enumerate(values):
             tbl.cell(r, c).text = value
+    doc.add_table(rows=1, cols=2).cell(0, 0).merge(doc.tables[-1].cell(0, 1)).text = "£100"
     doc.save(str(p))
     cells = table_cells.extract_docx_table_cells(p)
-    assert cells[0].page_number == "all" and not table_cells.load_cells_for_document(p, "docx", [1])
+    assert cells[0].page_number == "all" and not table_cells.load_cells_for_document(p, "docx", [1]) and not any(c.table_id == "docx_t2" for c in cells)
     assert table_cells.verify_cell_citation(125000, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1")[0] and not table_cells.verify_cell_citation(125001, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1")[0]

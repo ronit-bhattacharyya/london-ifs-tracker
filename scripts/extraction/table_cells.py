@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-NIL_TOKENS = frozenset({"nil"})
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
 _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.IGNORECASE)
-_UNAVAILABLE = {"-", "n/a", "na", "none", "not reported"}
+_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:m|mn|millions?)\b|\bmillions?\b", re.IGNORECASE)
+_CURRENCY_RE = re.compile(r"£|\bgbp\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -26,9 +26,8 @@ class TableCell:
 
 
 def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> float | None:
-    """Parse an exact currency cell into float GBP; unavailable or rounded values stay unknown."""
     cleaned = re.sub(r"\s+", " ", str(raw_text or "")).strip()
-    if cleaned.lower() in NIL_TOKENS:
+    if cleaned.lower() == "nil":
         return 0.0
     norm = _DASH_MINUS_RE.sub("-", cleaned).replace("\u00a3", "").strip()
     negative = False
@@ -65,10 +64,11 @@ def _grid_to_cells(
         return []
     headers = [re.sub(r"\s+", " ", c).strip() for c in rows[0]]
     if len(rows) > 1 and rows[1] and rows[1][0].strip() and _norm_text(rows[1][0]) != _norm_text(headers[0]) and not any(c.strip() for c in rows[1][1:]):
+        global_unit_context += " " + rows[1][0]
         rows.pop(1)
-    elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in _UNAVAILABLE for c in rows[1][1:]):
+    elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
         return []
-    context_scale = 1000.0 if _THOUSANDS_RE.search(global_unit_context) else None if _THOUSANDS_RE.search(unit_context) else 1.0
+    context_scale = None if _MILLIONS_RE.search(unit_context + global_unit_context) or _THOUSANDS_RE.search(unit_context) or _CURRENCY_RE.search(unit_context) else 1000.0 if _THOUSANDS_RE.search(global_unit_context) else 1.0 if _CURRENCY_RE.search(global_unit_context) else None
     cells: list[TableCell] = []
     for r_idx, row in enumerate(rows[1:], start=1):
         first = re.sub(r"\s+", " ", row[0]).strip() if row else ""
@@ -77,7 +77,7 @@ def _grid_to_cells(
         row_label = first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
-            unit_scale = 1000.0 if _THOUSANDS_RE.search(hdr) else 1.0 if re.search(r"£|\bgbp\b", hdr, re.IGNORECASE) else context_scale
+            unit_scale = None if _MILLIONS_RE.search(hdr + unit_context + global_unit_context) else 1000.0 if _THOUSANDS_RE.search(hdr) else 1.0 if _CURRENCY_RE.search(hdr) else None if _THOUSANDS_RE.search(unit_context) or _CURRENCY_RE.search(unit_context) else context_scale if context_scale is not None else 1.0 if _CURRENCY_RE.search(raw) else None
             box = bboxes[r_idx][c_idx] if bboxes and r_idx < len(bboxes) and c_idx < len(bboxes[r_idx]) else None
             cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, re.sub(r"\s+", " ", raw).strip(), box, unit_scale))
     return cells
@@ -106,6 +106,7 @@ def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
     doc = Document(str(file_path))
     return [
         c for t_idx, tbl in enumerate(doc.tables)
+        if not any(cell._tc.tcPr.gridSpan is not None or cell._tc.tcPr.vMerge is not None for row in tbl.rows for cell in row.cells)
         for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], "all", f"docx_t{t_idx + 1}", unit_context=" ".join(p.text for p in doc.paragraphs))
     ]
 
@@ -130,7 +131,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 if not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1" and any(c.name == "th" for c in next_cells):
                     title_context = cols[0].get_text(" ", strip=True)
                     continue
-            if spanned or (any(c.name == "th" for c in cols) and (header_rows := header_rows + 1) > 1):
+            if spanned or (any(c.name == "th" for c in cols) and (not rows or all(c.name == "th" for c in cols)) and (header_rows := header_rows + 1) > 1):
                 rows = []
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
@@ -163,8 +164,7 @@ def verify_cell_citation(
     drift = abs(parsed * cell.unit_scale - amount_gbp)
     if drift == 0:
         return True, cell, "matched"
-    sev = " (> £1,000 drift)" if drift > 1000.0 else ""
-    return False, cell, f"cell mismatch{sev}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})"
+    return False, cell, f"cell mismatch{' (> £1,000 drift)' if drift > 1000.0 else ''}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})"
 
 
 def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | None = None) -> list[TableCell]:
