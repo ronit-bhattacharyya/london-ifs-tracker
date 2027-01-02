@@ -7,9 +7,12 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.IGNORECASE)
-_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:m|mn|millions?)\b|\bmillions?\b", re.IGNORECASE)
-_CURRENCY_RE = re.compile(r"£|\bgbp\b", re.IGNORECASE)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.I)
+_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:m|mn|millions?)\b|\bmillions?\b", re.I)
+_CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
+_MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|share|employees?|jobs?|fte|year|date|id|ref)\b", re.I)
+_NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
 @dataclass(frozen=True)
@@ -26,118 +29,117 @@ class TableCell:
 
 
 def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> float | None:
-    cleaned = re.sub(r"\s+", " ", str(raw_text or "")).strip()
+    cleaned = " ".join(str(raw_text or "").split())
     if cleaned.lower() == "nil":
         return 0.0
-    norm = _DASH_MINUS_RE.sub("-", cleaned).replace("\u00a3", "").strip()
-    negative = False
+    norm, negative = _DASH_MINUS_RE.sub("-", cleaned), False
     if norm.startswith("(") and norm.endswith(")"):
         negative, norm = True, norm[1:-1].strip()
-    elif re.match(r"^-\s*\d", norm):
+    elif norm.startswith("-"):
         negative, norm = True, norm[1:].strip()
-    if re.fullmatch(r"\d[\d,.\s]*\s*(?:m|mn|million)", norm, re.IGNORECASE):
+    stripped = re.sub(r"^(?:£|gbp)\s*", "", norm, count=1, flags=re.I)
+    if not negative and stripped != norm and stripped.startswith("-"):
+        negative, norm = True, stripped[1:].strip()
+    else:
+        norm = stripped
+    pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places}}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
+    return ((-1 if negative else 1) * float(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
+
+
+def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str) -> float | None:
+    context = global_ctx + " " + unit_context
+    if _NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context):
         return None
-    num = norm
-    if decimal_places is not None:
-        num = num.replace(",", "").replace(" ", "")
-        return (-1 if negative else 1) * float(num) if re.fullmatch(rf"\d+\.\d{{{decimal_places}}}", num) else None
-    if "." in num and "," not in num:
-        parts = num.split(".")
-        if len(parts) > 2:
-            num = "".join(parts[:-1]) + "." + parts[-1] if len(parts[-1]) == 2 else "".join(parts)
-        elif len(parts[-1]) == 3:
-            num = "".join(parts)
-    num = num.replace(",", "").replace(" ", "")
-    if not re.fullmatch(r"\d+(?:\.\d+)?", num):
-        return None
-    val = float(num)
-    return -val if negative else val
+    return 1000.0 if _THOUSANDS_RE.search(hdr) else 1.0 if _CURRENCY_RE.search(hdr) else 1000.0 if _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if (_MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw)) and not _THOUSANDS_RE.search(context) else None
 
 
 def _grid_to_cells(
     rows: list[list[str]], page_number: int | str, table_id: str,
     bboxes: list[list[tuple[float, ...] | None]] | None = None,
-    unit_context: str = "",
-    global_unit_context: str = "",
+    unit_context: str = "", global_unit_context: str = "",
 ) -> list[TableCell]:
     if not rows:
         return []
-    headers = [re.sub(r"\s+", " ", c).strip() for c in rows[0]]
+    rows, boxes = list(rows), list(bboxes or [])
+    headers = [" ".join(c.split()) for c in rows[0]]
     if len(rows) > 1 and rows[1] and rows[1][0].strip() and _norm_text(rows[1][0]) != _norm_text(headers[0]) and not any(c.strip() for c in rows[1][1:]):
-        global_unit_context += " " + rows[1][0]
-        rows.pop(1)
-    elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
+        global_unit_context += " " + rows.pop(1)[0]
+        if boxes and len(boxes) > 1:
+            boxes.pop(1)
+    elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
         return []
-    context_scale = None if _MILLIONS_RE.search(unit_context + global_unit_context) or _THOUSANDS_RE.search(unit_context) or _CURRENCY_RE.search(unit_context) else 1000.0 if _THOUSANDS_RE.search(global_unit_context) else 1.0 if _CURRENCY_RE.search(global_unit_context) else None
     cells: list[TableCell] = []
     for r_idx, row in enumerate(rows[1:], start=1):
-        first = re.sub(r"\s+", " ", row[0]).strip() if row else ""
+        first = " ".join(row[0].split()) if row else ""
         if not first:
             return []
-        row_label = first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
-            unit_scale = None if _MILLIONS_RE.search(hdr + unit_context + global_unit_context) else 1000.0 if _THOUSANDS_RE.search(hdr) else 1.0 if _CURRENCY_RE.search(hdr) else None if _THOUSANDS_RE.search(unit_context) or _CURRENCY_RE.search(unit_context) else context_scale if context_scale is not None else 1.0 if _CURRENCY_RE.search(raw) else None
-            box = bboxes[r_idx][c_idx] if bboxes and r_idx < len(bboxes) and c_idx < len(bboxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, re.sub(r"\s+", " ", raw).strip(), box, unit_scale))
+            box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
+            cells.append(TableCell(page_number, table_id, r_idx, c_idx, first, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context)))
     return cells
+
+
+def _pdf_has_ambiguous_spans(bboxes: list[list[tuple[float, ...] | None]]) -> bool:
+    if len(bboxes) < 2 or not bboxes[0] or any(b is None for b in bboxes[0]):
+        return True
+    headers = bboxes[0]
+    return any(len(row) != len(headers) or any(b is not None and (h is None or abs(b[0] - h[0]) > 2 or abs(b[2] - h[2]) > 2) for i, b in enumerate(row) for h in [headers[i]]) or (p := [b for b in row if b is not None]) and any(abs(b[1] - p[0][1]) > 2 or abs(b[3] - p[0][3]) > 2 for b in p) for row in bboxes)
 
 
 def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> list[TableCell]:
     import pdfplumber
 
-    out: list[TableCell] = []
-    target = set(pages) if pages is not None else None
+    out, target = [], set(pages) if pages is not None else None
     with pdfplumber.open(str(file_path)) as pdf:
         for idx, page in enumerate(pdf.pages):
-            pno = idx + 1
-            if target is not None and pno not in target:
+            if target is not None and (idx + 1) not in target:
                 continue
             for t_idx, tbl in enumerate(page.find_tables()):
                 rows = [[str(c or "") for c in r] for r in (tbl.extract() or [])]
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
-                out.extend(_grid_to_cells(rows, pno, f"pdf_p{pno}_t{t_idx + 1}", boxes, page.extract_text() or ""))
+                if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
+                    continue
+                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes))
     return out
 
 
 def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
     from docx import Document
 
-    doc = Document(str(file_path))
-    return [
-        c for t_idx, tbl in enumerate(doc.tables)
-        if not any(cell._tc.tcPr.gridSpan is not None or cell._tc.tcPr.vMerge is not None for row in tbl.rows for cell in row.cells)
-        for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], "all", f"docx_t{t_idx + 1}", unit_context=" ".join(p.text for p in doc.paragraphs))
-    ]
+    doc, out = Document(str(file_path)), []
+    for t_idx, tbl in enumerate(doc.tables):
+        if any(c._tc.tcPr is not None and (c._tc.tcPr.gridSpan is not None or c._tc.tcPr.vMerge is not None) for r in tbl.rows for c in r.cells):
+            continue
+        prev = tbl._tbl.getprevious()
+        ctx = "".join(prev.itertext()).strip() if prev is not None and prev.tag.endswith("}p") else ""
+        out.extend(_grid_to_cells([[c.text for c in r.cells] for r in tbl.rows], "all", f"docx_t{t_idx + 1}", unit_context=ctx))
+    return out
 
 
 def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> list[TableCell]:
     from bs4 import BeautifulSoup
 
-    soup = BeautifulSoup(html_text, "html.parser")
     out: list[TableCell] = []
-    for t_idx, tbl in enumerate(soup.find_all("table")):
-        trs = tbl.find_all("tr")
+    for t_idx, tbl in enumerate(BeautifulSoup(html_text, "html.parser").find_all("table")):
+        trs, header_rows, title_ctx = tbl.find_all("tr"), 0, ""
         rows: list[list[str]] = []
-        header_rows = 0
-        title_context = ""
         for idx, tr in enumerate(trs):
             cols = tr.find_all(["th", "td"], recursive=False)
             if not cols:
                 continue
             spanned = any(c.get("colspan", "1") != "1" or c.get("rowspan", "1") != "1" for c in cols)
-            if spanned:
-                next_cells: list[Any] = next((r.find_all(["th", "td"], recursive=False) for r in trs[idx + 1:] if r.find_all(["th", "td"], recursive=False)), [])
-                if not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1" and any(c.name == "th" for c in next_cells):
-                    title_context = cols[0].get_text(" ", strip=True)
+            if spanned and not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1":
+                nxt: list[Any] = next((r.find_all(["th", "td"], recursive=False) for r in trs[idx + 1:] if r.find_all(["th", "td"], recursive=False)), [])
+                if any(c.name == "th" for c in nxt):
+                    title_ctx = cols[0].get_text(" ", strip=True)
                     continue
             if spanned or (any(c.name == "th" for c in cols) and (not rows or all(c.name == "th" for c in cols)) and (header_rows := header_rows + 1) > 1):
                 rows = []
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
         prev = tbl.find_previous(["p", "h1", "h2", "h3"])
-        context = prev.get_text(" ", strip=True) if prev else ""
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=context, global_unit_context=title_context))
+        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=prev.get_text(" ", strip=True) if prev else "", global_unit_context=title_ctx))
     return out
 
 
@@ -153,8 +155,7 @@ def verify_cell_citation(
         return False, None, "table_id and col_header are required for cell verification"
     cands = [c for c in cells if c.table_id == table_id and _norm_text(c.col_header) == _norm_text(col_header) and _norm_text(c.row_label) == _norm_text(row_label)]
     if len(cands) != 1:
-        kind = "ambiguous duplicate" if cands else "no"
-        return False, None, f"{kind} cell for table_id={table_id!r}, col_header={col_header!r}, row_label={row_label!r}"
+        return False, None, f"{'ambiguous duplicate' if cands else 'no'} cell for table_id={table_id!r}, col_header={col_header!r}, row_label={row_label!r}"
     cell = cands[0]
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):
         return False, cell, f"raw_cell_text mismatch: expected {raw_cell_text!r}, got {cell.raw_cell_text!r}"
@@ -162,9 +163,7 @@ def verify_cell_citation(
     if parsed is None or cell.unit_scale is None:
         return False, None, f"no exact numeric cell matched row_label='{row_label}'"
     drift = abs(parsed * cell.unit_scale - amount_gbp)
-    if drift == 0:
-        return True, cell, "matched"
-    return False, cell, f"cell mismatch{' (> £1,000 drift)' if drift > 1000.0 else ''}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})"
+    return (True, cell, "matched") if drift == 0 else (False, cell, f"cell mismatch{' (> £1,000 drift)' if drift > 1000.0 else ''}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})")
 
 
 def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | None = None) -> list[TableCell]:
