@@ -12,7 +12,7 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|applications?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|applications?|projects?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
@@ -103,62 +103,21 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
 
 
 def extract_docx_table_cells(file_path: Path, pages: list[int] | None = None) -> list[TableCell]:
-    from docx import Document
-    from docx.oxml.ns import qn
-    from docx.table import Table
+    """Fail closed because OOXML page breaks do not prove rendered pagination.
 
-    doc, out, page_number, previous_explicit_break = Document(str(file_path)), [], 1, False
-    target_pages = set(pages) if pages is not None else None
-    page_mapping_uncertain = False
-
-    def advance_page_state(element: Any) -> bool:
-        nonlocal page_number, previous_explicit_break, page_mapping_uncertain
-        has_page_break = False
-        for node in element.iter():
-            if node.tag == qn("w:br") and node.get(qn("w:type")) == "page":
-                page_number += 1
-                previous_explicit_break, has_page_break = True, True
-            elif node.tag == qn("w:lastRenderedPageBreak"):
-                if not previous_explicit_break:
-                    page_number += 1
-                previous_explicit_break, has_page_break = False, True
-            elif node.tag == qn("w:pageBreakBefore"):
-                page_mapping_uncertain, has_page_break = True, True
-            elif node.tag == qn("w:sectPr"):
-                section_type = node.find(qn("w:type"))
-                if section_type is None or section_type.get(qn("w:val"), "nextPage") != "continuous":
-                    page_mapping_uncertain, has_page_break = True, True
-            elif node.tag == qn("w:t") and node.text and node.text.strip():
-                previous_explicit_break = False
-        return has_page_break
-
-    table_index = 0
-    for block in doc.element.body:
-        if block.tag == qn("w:p"):
-            advance_page_state(block)
-            continue
-        if block.tag != qn("w:tbl"):
-            continue
-        table_index += 1
-        table_page, has_page_break = page_number, advance_page_state(block)
-        if has_page_break or page_mapping_uncertain:
-            continue
-        tbl = Table(block, doc)
-        if any(c._tc.tcPr is not None and (c._tc.tcPr.gridSpan is not None or c._tc.tcPr.vMerge is not None) for r in tbl.rows for c in r.cells):
-            continue
-        if target_pages is not None and table_page not in target_pages:
-            continue
-        prev = tbl._tbl.getprevious()
-        ctx = "".join(prev.itertext()).strip() if prev is not None and prev.tag.endswith("}p") else ""
-        out.extend(_grid_to_cells([[c.text for c in r.cells] for r in tbl.rows], table_page, f"docx_t{table_index}", unit_context=ctx))
-    return out
+    Tables can flow or split across pages without break markers. A rendered PDF
+    source is required for page-bound DOCX cell verification.
+    """
+    del file_path, pages
+    return []
 
 
 def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> list[TableCell]:
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, NavigableString, Tag
 
     soup = BeautifulSoup(html_text, "html.parser")
     tables = soup.find_all("table")
+    allow_adjacent_context = page_number == "all"
     if page_number != "all":
         anchor = str(page_number).strip()
         if anchor in {"", "all", "html", "__had_anchors__"}:
@@ -177,7 +136,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 for node in soup.find_all(True)
             )
             if not has_anchors and anchor == "1":
-                pass
+                allow_adjacent_context = True
             else:
                 return []
         elif len(unique_matches) != 1:
@@ -190,6 +149,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 return []
             else:
                 selected_tables = node.find_all("table")
+                allow_adjacent_context = True
             if not selected_tables:
                 return []
             tables = selected_tables
@@ -212,8 +172,11 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 rows = []
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
-        prev = tbl.find_previous(["p", "h1", "h2", "h3"])
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=prev.get_text(" ", strip=True) if prev else "", global_unit_context=title_ctx))
+        prev = tbl.previous_sibling
+        while isinstance(prev, NavigableString) and not str(prev).strip():
+            prev = prev.previous_sibling
+        unit_context = prev.get_text(" ", strip=True) if allow_adjacent_context and isinstance(prev, Tag) and prev.name in {"p", "h1", "h2", "h3"} else ""
+        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx))
     return out
 
 

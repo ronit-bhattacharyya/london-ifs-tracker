@@ -93,17 +93,27 @@ def test_html_cell_verification_requires_one_exact_cell() -> None:
 
 def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
     html = (
-        "<section id='page-one'><table id='t1'><tr><th>Row</th><th>Amount (£)</th></tr>"
-        "<tr id='row-one'><td>Cycleway</td><td>£250</td></tr></table></section>"
-        "<section data-page='page-two'><table id='t2'><tr><th>Row</th><th>Amount (£)</th></tr>"
-        "<tr><td>Cycleway</td><td>£999</td></tr></table></section>"
+        "<section id='page-one'><p>Amounts in GBP thousands</p><table id='t1'><tr><th>Row</th><th>Amount</th></tr>"
+        "<tr id='row-one'><td>Cycleway</td><td>250.000</td></tr></table></section>"
+        "<section data-page='page-two'><table id='t2'><tr><th>Row</th><th>Amount</th></tr>"
+        "<tr><td>Cycleway</td><td>999.000</td></tr></table></section>"
     )
     first = table_cells.extract_html_table_cells(html, "page-one")
     second = table_cells.extract_html_table_cells(html, "data-page:page-two")
     assert {cell.table_id for cell in first} == {"t1"}
     assert {cell.table_id for cell in second} == {"t2"}
+    assert first[1].unit_scale == 1000
+    assert second[1].unit_scale is None
     assert not table_cells.extract_html_table_cells(html, "missing-page")
     assert not table_cells.extract_html_table_cells(html, "row-one")
+
+    adjacent_tables = table_cells.extract_html_table_cells(
+        "<p>Amounts in GBP thousands</p><table id='scaled'><tr><th>Row</th><th>Amount</th></tr>"
+        "<tr><td>Cycleway</td><td>250.000</td></tr></table><table id='unrelated'>"
+        "<tr><th>Row</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250.000</td></tr></table>"
+    )
+    assert next(cell for cell in adjacent_tables if cell.table_id == "scaled" and cell.col_index == 1).unit_scale == 1000
+    assert next(cell for cell in adjacent_tables if cell.table_id == "unrelated" and cell.col_index == 1).unit_scale is None
 
 
 def test_table_units_and_layouts_fail_closed() -> None:
@@ -196,6 +206,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Row", "CIL applications"], ["Cycleway", "250"]], "all", "applications", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
+        [["Row", "CIL projects completed"], ["Cycleway", "3"]], "all", "projects", global_unit_context="CIL funding (£)"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
         [["Row", "Notes"], ["Cycleway", "250"]], "all", "n", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells([["Row", "Spent in year (£)"], ["Cycleway", "250"]], "all", "year")[1].unit_scale == 1
@@ -217,7 +230,7 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert share[1].unit_scale == 1
 
 
-def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
+def test_docx_cell_verification_fails_closed_without_rendered_pages(tmp_path: Path) -> None:
     path, doc = tmp_path / "ifs.docx", Document()
     table = doc.add_table(rows=2, cols=2)
     table.cell(0, 0).text, table.cell(0, 1).text = "Row", "Retained Balance"
@@ -230,20 +243,15 @@ def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
     doc.save(str(path))
 
     cells = table_cells.extract_docx_table_cells(path)
-    assert {cell.page_number for cell in cells if cell.table_id == "docx_t1"} == {1}
-    assert {cell.page_number for cell in cells if cell.table_id == "docx_t2"} == {2}
-    assert not any(cell.table_id == "docx_t3" for cell in cells)
+    assert cells == []
     page_1_cells = table_cells.load_cells_for_document(path, "docx", [1])
     page_2_cells = table_cells.load_cells_for_document(path, "docx", [2])
-    assert {cell.table_id for cell in page_1_cells} == {"docx_t1"}
-    assert {cell.table_id for cell in page_2_cells} == {"docx_t2"}
-    assert table_cells.verify_cell_citation(
-        125000, "Strategic CIL Cycling", page_1_cells, col_header="Retained Balance", table_id="docx_t1"
-    )[0]
+    assert page_1_cells == []
+    assert page_2_cells == []
     assert not table_cells.verify_cell_citation(
         125000, "Strategic CIL Cycling", page_2_cells, col_header="Retained Balance", table_id="docx_t1"
     )[0]
-    assert table_cells.verify_cell_citation(250, "Cycleway", page_2_cells, col_header="Amount (£)", table_id="docx_t2")[0]
+    assert not table_cells.verify_cell_citation(250, "Cycleway", page_2_cells, col_header="Amount (£)", table_id="docx_t2")[0]
 
     page_break_path, page_break_doc = tmp_path / "page_break_before.docx", Document()
     ptable = page_break_doc.add_table(rows=2, cols=2)
@@ -254,7 +262,7 @@ def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
     after_break.cell(0, 0).text, after_break.cell(0, 1).text = "Row", "Amount (£)"
     after_break.cell(1, 0).text, after_break.cell(1, 1).text = "After", "£200"
     page_break_doc.save(str(page_break_path))
-    assert {cell.table_id for cell in table_cells.extract_docx_table_cells(page_break_path)} == {"docx_t1"}
+    assert table_cells.extract_docx_table_cells(page_break_path) == []
 
     section_path, section_doc = tmp_path / "section_break.docx", Document()
     first_section_table = section_doc.add_table(rows=2, cols=2)
@@ -265,7 +273,7 @@ def test_docx_cell_verification_uses_cited_page(tmp_path: Path) -> None:
     after_section.cell(0, 0).text, after_section.cell(0, 1).text = "Row", "Amount (£)"
     after_section.cell(1, 0).text, after_section.cell(1, 1).text = "After", "£200"
     section_doc.save(str(section_path))
-    assert {cell.table_id for cell in table_cells.extract_docx_table_cells(section_path)} == {"docx_t1"}
+    assert table_cells.extract_docx_table_cells(section_path) == []
 
 
 def test_pdf_extraction_verifies_a_cell_and_reads_units_from_page_title(tmp_path: Path) -> None:
