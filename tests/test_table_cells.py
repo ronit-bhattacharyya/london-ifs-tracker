@@ -149,6 +149,16 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )
     assert table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Unspent", table_id="scaled")[0]
     assert not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Unspent", table_id="scaled")[0]
+    plain_thousands = table_cells.extract_html_table_cells(
+        "<table id='plain_thousands'><caption>All figures in thousands</caption>"
+        "<tr><th>Project</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
+    )
+    assert table_cells.verify_cell_citation(250000, "Cycleway", plain_thousands, col_header="Amount", table_id="plain_thousands")[0]
+    conflicting_plain_thousands = table_cells._grid_to_cells(
+        [["Row", "Amount (£)"], ["Cycleway", "250"]], "all", "plain_thousands_conflict",
+        global_unit_context="All figures in thousands",
+    )
+    assert conflicting_plain_thousands[1].unit_scale is None
 
     exact_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)]
     one_decimal_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250.0", unit_scale=1000)]
@@ -251,6 +261,13 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells._grid_to_cells(
         [["Row", "No of CIL receipts"], ["Cycleway", "12"]], "all", "receipt_count", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
+        global_unit_context="CIL funding (£)",
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "Not spent (£)"], ["Cycleway", "250"]], "all", "not_spent"
+    )[1].unit_scale == 1
     assert table_cells._grid_to_cells(
         [["Row", "Amount (GBP bn)"], ["Cycleway", "2.5"]], "all", "billions"
     )[1].unit_scale is None

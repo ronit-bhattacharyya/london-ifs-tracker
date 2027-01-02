@@ -8,16 +8,16 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|approvals?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.?\s*(?:of\b)?", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|counts?|qty|quantity|applications?|approvals?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
-_UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
+_UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|in\s+thousands?\b)|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
 
 @dataclass(frozen=True)
