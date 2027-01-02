@@ -393,6 +393,13 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     lpa_raw = raw_dir / "E09000033"
     lpa_raw.mkdir(parents=True, exist_ok=True)
     rec = _valid_base_record()
+    for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
+        for value in rec[section_name].values():
+            if isinstance(value, dict):
+                citation = value.get("citation", value)
+                if isinstance(citation, dict) and citation.get("page_number") is not None:
+                    citation["page_number"] = "table1"
+    rec["transport_and_active_travel_pots"][0]["citation"]["page_number"] = "table4"
     rows = [(v["citation"]["verbatim_row_label"], v["citation"]["raw_cell_text"]) for sec in ("cil_schedule_2_para_1", "s106_schedule_2_para_3") for v in rec[sec].values() if isinstance(v, dict) and v.get("amount_gbp") is not None]
     rows += [(rec["cil_schedule_2_para_1"][key + "_citation"]["verbatim_row_label"], rec["cil_schedule_2_para_1"][key + "_citation"]["raw_cell_text"]) for key in ("mayoral_cil_excluded_gbp", "total_unspent_borough_cil_gbp")]
     table = "<table id='table1'><tr><th>Row</th><th>Amount</th></tr>" + "".join(f"<tr><td>{label}</td><td>{amount}</td></tr>" for label, amount in rows) + "</table>"

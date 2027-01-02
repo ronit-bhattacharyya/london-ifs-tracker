@@ -1231,7 +1231,7 @@ def validate_record(
                         b_map: dict[int | str, str] = {"all": text, "html": html}
                         if (label := bundle_labels.get(page_url, "")) and label not in {"all", "html", "__had_anchors__"}:
                             b_map[label] = text
-                        _register_source_url(page_url, ("html", b_map), bundled_page=True)
+                        _register_source_url(page_url, ("html", b_map), raw_path=resolved, bundled_page=True)
                         bundle_labels_by_url[_source_url_key(page_url)] = all_labels
                 except ValueError as exc:
                     emit_audit(f"[H1.2] source_documents[{doc_idx}]: {exc}")

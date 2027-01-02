@@ -62,7 +62,7 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
             if not pot.get("lat") and not pot.get("lon"):
                 label += f" fixture row {index + 1}"
-            citation.update(source_url=url, page_number=1, table_id="synthetic-pots", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
+            citation.update(source_url=url, page_number="synthetic-pots", table_id="synthetic-pots", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
             pot["source_table_type"] = {
                 "unallocated": "remaining_balance", "allocated_unspent": "remaining_balance",
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
