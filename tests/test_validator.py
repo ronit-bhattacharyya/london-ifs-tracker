@@ -982,23 +982,99 @@ def test_raw_dir_rejects_amounts_missing_from_fixed_source_and_docx_table_breaks
     derived = copy.deepcopy(rec)
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
-        "£1,200,000.00 - £700,000.00 = £500,000.00 (Borough CIL less Mayoral CIL)"
+        "£1,200,000.00 - £700,000.00 = £500,000.00 (Borough CIL component less Mayoral CIL excluded £700,000.00)"
     )
+    source_url = derived["source_documents"][0]["url"]
+    derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_components"] = [
+        {
+            "amount_gbp": 1_200_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£1,200,000.00",
+            },
+        },
+        {
+            "amount_gbp": 700_000.0,
+            "funding_stream": "Mayoral_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Mayoral CIL excluded £700,000.00", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£700,000.00",
+            },
+        },
+    ]
     # The Borough operand is cell-bound and arithmetic is valid, but the £700,000
     # operand is explicitly a Mayoral cell and cannot be used in a Borough CIL result.
     ok_formula, errs_formula, _ = _validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_formula is False
-    assert any("derived component (£700,000.00) has missing cell-level funding-stream binding" in e for e in errs_formula), errs_formula
+    assert any("derived component (£700,000.00) funding_stream 'Mayoral_CIL' is not allowed" in e for e in errs_formula), errs_formula
 
     ncil_derived = copy.deepcopy(rec)
     ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
-        "£375,000.00 + £125,000.00 = £500,000.00 (Borough CIL plus NCIL components)"
+        "£375,000.00 + £125,000.00 = £500,000.00 (Borough CIL derived component plus NCIL derived component)"
     )
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_components"] = [
+        {
+            "amount_gbp": 375_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL derived component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£375,000.00",
+            },
+        },
+        {
+            "amount_gbp": 125_000.0,
+            "funding_stream": "Neighbourhood_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "NCIL derived component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£125,000.00",
+            },
+        },
+    ]
     ok_ncil_formula, errs_ncil_formula, _ = _validate_record(
         ncil_derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
     )
     assert ok_ncil_formula is True, errs_ncil_formula
+
+    # An equal-valued Borough CIL adjustment cannot stand in for a different
+    # operand row named by the derivation note.
+    noncanonical = copy.deepcopy(ncil_derived)
+    noncanonical_amount = noncanonical["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]
+    noncanonical_amount["amount_gbp"] = 1_000_000.0
+    noncanonical_amount["derivation_note"] = (
+        "£500,000.00 + £500,000.00 = £1,000,000.00 "
+        "(Borough CIL derived component plus Borough CIL derived component)"
+    )
+    noncanonical_amount["derivation_components"] = [
+        {
+            "amount_gbp": 500_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL adjustment", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£500,000.00",
+            },
+        },
+        {
+            "amount_gbp": 500_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL adjustment", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£500,000.00",
+            },
+        },
+    ]
+    ok_noncanonical, errs_noncanonical, _ = _validate_record(
+        noncanonical, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert not ok_noncanonical
+    assert any("citation must bind the stated row" in error for error in errs_noncanonical), errs_noncanonical
 
     # 2. Editorial brackets [...] inside verbatim_row_label are rejected
     ed = copy.deepcopy(rec)
@@ -1171,18 +1247,18 @@ def test_unsupported_table_extraction_fails_closed_for_structured_citations(
         derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
     )
     assert not ok_derived
-    assert any("derived components have no page-bound table-cell evidence" in error for error in errors_derived)
+    assert any("each derived operand requires one explicit derivation_components citation" in error for error in errors_derived)
 
     derived["reconciliation_checks"]["needs_human_review"] = True
     _, errors_quarantined, warnings_quarantined = validator_module.validate_record(
         derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
     )
-    assert any("derived components have no page-bound table-cell evidence" in warning for warning in warnings_quarantined)
-    assert not any("derived components have no page-bound table-cell evidence" in error for error in errors_quarantined)
+    assert any("each derived operand requires one explicit derivation_components citation" in warning for warning in warnings_quarantined)
+    assert not any("each derived operand requires one explicit derivation_components citation" in error for error in errors_quarantined)
     _, errors_quarantined_strict, _ = validator_module.validate_record(
         derived, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
     )
-    assert any("derived components have no page-bound table-cell evidence" in error for error in errors_quarantined_strict)
+    assert any("each derived operand requires one explicit derivation_components citation" in error for error in errors_quarantined_strict)
 
 
 def test_complete_cell_citation_with_unknown_unit_scale_fails_non_strict_audit(tmp_path: Path) -> None:

@@ -38,13 +38,13 @@ def _make_html_fixture(
     label = f"S106 {lpa_name} Cycle Lane Contribution unallocated remaining balance"
     if body_html is None:
         body_html = (
-            "<h2>Unspent Balance Table</h2>"
+            "<section id='1'><h2>Unspent Balance Table</h2>"
             f'<table id="{table_id}"><thead><tr><th>Schedule 2 row</th><th>{col_header}</th></tr></thead>'
             "<tbody>"
             f"<tr><td>{cil_row}</td><td>{reported_amount}</td></tr>"
             f"<tr><td>{s106_row}</td><td>{reported_amount}</td></tr>"
             f"<tr><td>{label}</td><td>{reported_amount}</td></tr>"
-            "</tbody></table>"
+            "</tbody></table></section>"
         )
     html_bytes = f"<html><body>{body_html}</body></html>".encode("utf-8")
     raw_file = raw_dir / lpa_code / "ifs.html"
@@ -89,7 +89,7 @@ def _make_html_fixture(
     rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp"] = amount
     rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp_citation"] = {
         "source_url": url,
-        "page_number": table_id,
+        "page_number": 1,
         "table_ref": "Unspent Balance Table",
         "verbatim_row_label": cil_row,
         "table_id": table_id,
@@ -102,7 +102,7 @@ def _make_html_fixture(
         "excludes_mayoral_cil": True,
         "citation": {
             "source_url": url,
-            "page_number": table_id,
+            "page_number": 1,
             "table_ref": "Unspent Balance Table",
             "verbatim_row_label": s106_row,
             "table_id": table_id,
@@ -118,7 +118,7 @@ def _make_html_fixture(
         description=f"{lpa_name} cycle lane funding",
         citation={
             "source_url": url,
-            "page_number": table_id,
+            "page_number": 1,
             "table_ref": "Unspent Balance Table",
             "verbatim_row_label": label,
             "table_id": table_id,

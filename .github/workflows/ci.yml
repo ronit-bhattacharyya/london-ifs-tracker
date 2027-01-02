@@ -9,25 +9,21 @@ permissions:
   contents: read
 
 jobs:
-  lint-typecheck-test:
+  hydrate-private-raw:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    outputs:
+      raw_available: ${{ steps.hydrate.outputs.raw_available }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      # This job reads only the trusted base tree and GCS. It never checks out
+      # or executes pull request code while the read-only cloud identity exists.
+      - name: Checkout trusted base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          python-version: "3.12"
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
 
-      - name: Install dependencies and QA tools
-        run: pip install -r requirements.txt -r requirements-test.txt ruff mypy pytest httpx
-
-      # Fork pull_request jobs never receive private GCS credentials. The trusted
-      # pull_request_target reviewer has read-only access to the same GCS /raw mirror.
       - name: Authenticate to Google Cloud (read-only raw bucket SA)
         if: >-
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -47,7 +43,8 @@ jobs:
         with:
           project_id: london-developer-cash
 
-      - name: Hydrate raw IFS documents from private GCS mirror (preserving checked-in manifest)
+      - name: Hydrate raw IFS documents from private GCS mirror
+        id: hydrate
         if: >-
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
@@ -57,6 +54,44 @@ jobs:
             "gs://london-developer-cash-ifs-raw/E09*" \
             "gs://london-developer-cash-ifs-raw/MDC-*" \
             raw/ --quiet
+          echo "raw_available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload private raw source artifact
+        if: steps.hydrate.outputs.raw_available == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: private-raw-sources
+          path: raw/
+          if-no-files-found: error
+          retention-days: 1
+
+  lint-typecheck-test:
+    runs-on: ubuntu-latest
+    needs: hydrate-private-raw
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and QA tools
+        run: pip install -r requirements.txt -r requirements-test.txt ruff mypy pytest httpx
+
+      - name: Download private raw source artifact
+        if: needs.hydrate-private-raw.outputs.raw_available == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: private-raw-sources
+          path: raw/
+
+      - name: Require trusted raw artifact for live source gates
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: test "${{ needs.hydrate-private-raw.outputs.raw_available }}" = true
 
       - name: Fetch and verify published-status source documents
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

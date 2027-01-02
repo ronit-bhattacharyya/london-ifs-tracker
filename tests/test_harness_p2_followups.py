@@ -14,7 +14,7 @@ from scripts.extract_and_validate import validate_record as _validate_record
 from tests.test_properties import URL, _missing_rec, _rec
 
 
-def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+def validate_business_rules_without_source_audit(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
     kwargs.setdefault("require_raw_dir", False)
     return _validate_record(*args, **kwargs)
 
@@ -29,10 +29,10 @@ def _nom_http(lat2: str = "51.5045") -> Any:
 
 def test_missing_2025_26_publication_metadata_consistency() -> None:
     clean = _missing_rec()
-    assert validate_record(clean, audit_strict=True) == (True, [], [])
+    assert validate_business_rules_without_source_audit(clean, audit_strict=True) == (True, [], [])
     with_pub_date = copy.deepcopy(clean)
     with_pub_date["publication_date"] = "2026-12-15"
-    assert not validate_record(with_pub_date, audit_strict=True)[0] and any("publication_date" in e for e in validate_record(with_pub_date, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(with_pub_date, audit_strict=True)[0] and any("publication_date" in e for e in validate_business_rules_without_source_audit(with_pub_date, audit_strict=True)[1])
     bad_docs: Any
     for bad_docs in (
         "not-a-list", [{}],
@@ -52,10 +52,10 @@ def test_missing_2025_26_publication_metadata_consistency() -> None:
     ):
         bad = copy.deepcopy(clean)
         bad["source_documents"] = bad_docs
-        assert not validate_record(bad, audit_strict=True)[0]
+        assert not validate_business_rules_without_source_audit(bad, audit_strict=True)[0]
     with_discovery = copy.deepcopy(clean)
     with_discovery["source_documents"] = [{"url": URL, "file_type": "csv", "sha256": "0" * 64, "local_path": "raw/E09000099/mhclg.csv", "doc_role": "mhclg_csv"}]
-    assert validate_record(with_discovery, audit_strict=True) == (True, [], [])
+    assert validate_business_rules_without_source_audit(with_discovery, audit_strict=True) == (True, [], [])
 
 
 @pytest.mark.parametrize("key", ["mayoral_cil_excluded_gbp_citation", "total_unspent_borough_cil_gbp_citation"])
@@ -64,10 +64,10 @@ def test_missing_2025_26_explicitly_cleared_headline_citations(key: str) -> None
     for cleared in (None, dict(empty_cit)):
         rec = _missing_rec()
         rec["cil_schedule_2_para_1"][key] = cleared
-        assert validate_record(rec, audit_strict=True) == (True, [], [])
+        assert validate_business_rules_without_source_audit(rec, audit_strict=True) == (True, [], [])
     populated = _missing_rec()
     populated["cil_schedule_2_para_1"][key] = {"source_url": URL, "page_number": 3, "table_ref": "Table 1", "verbatim_row_label": "Headline total"}
-    ok, errs, _ = validate_record(populated, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(populated, audit_strict=True)
     assert not ok and any(key in e for e in errs)
 
 
@@ -83,12 +83,12 @@ def test_missing_2025_26_explicitly_cleared_headline_citations(key: str) -> None
 )
 def test_missing_2025_26_single_field_mutation_isolation(path: tuple[str, ...], value: Any) -> None:
     rec = _missing_rec()
-    assert validate_record(rec, audit_strict=True) == (True, [], [])
+    assert validate_business_rules_without_source_audit(rec, audit_strict=True) == (True, [], [])
     target: dict[str, Any] = rec["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]
     for part in path[:-1]:
         target = target[part]
     target[path[-1]] = value
-    ok, errs, _ = validate_record(rec, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(rec, audit_strict=True)
     assert not ok and any("para_1b_receipts_in_year" in e for e in errs)
 
 
@@ -97,7 +97,7 @@ def test_missing_2025_26_single_field_mutation_isolation(path: tuple[str, ...], 
 def test_mcil_tfl_passthrough_and_elizabeth_line_cil_rejected(phrase: str, stream: str) -> None:
     rec = _rec()
     rec["transport_and_active_travel_pots"][0]["funding_stream"], rec["transport_and_active_travel_pots"][0]["description"] = stream, f"Contribution for {phrase}"
-    ok, errs, _ = validate_record(rec, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(rec, audit_strict=True)
     assert not ok and any("Mayoral CIL contamination" in e for e in errs)
 
 
@@ -129,7 +129,7 @@ def test_generic_tfl_elizabeth_line_project_and_exclusion_wording() -> None:
     ):
         clean = _rec()
         clean["transport_and_active_travel_pots"][0]["description"], clean["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["citation"]["verbatim_row_label"] = ok_desc, ok_lbl
-        assert validate_record(clean, audit_strict=True) == (True, [], [])
+        assert validate_business_rules_without_source_audit(clean, audit_strict=True) == (True, [], [])
     for bad_lbl in (
         "Total CIL receipts (including Mayoral CIL)", "Total Borough CIL incl. MCIL2", "Total receipts including Mayoral Community Infrastructure Levy",
         "Total receipts including Elizabeth Line levy", "Total CIL receipts (Mayoral CIL included)", "Mayoral CIL not excluded",
@@ -178,27 +178,27 @@ def test_generic_tfl_elizabeth_line_project_and_exclusion_wording() -> None:
     ):
         bad = _rec()
         bad["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["excludes_mayoral_cil"], bad["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["citation"]["verbatim_row_label"] = True, bad_lbl
-        ok, errs, _ = validate_record(bad, audit_strict=True)
+        ok, errs, _ = validate_business_rules_without_source_audit(bad, audit_strict=True)
         assert not ok and any("contradicts inclusion wording" in e for e in errs)
     bad_headline = _rec()
     bad_headline["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp_citation"]["verbatim_row_label"] = "Total unspent Borough CIL plus MCIL2"
-    ok, errs, _ = validate_record(bad_headline, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(bad_headline, audit_strict=True)
     assert not ok and any("headline total citation contradicts" in e for e in errs)
     bad_pot_split = _rec()
     bad_pot_split["transport_and_active_travel_pots"][0]["description"] = "Cycling pot excluding"
     bad_pot_split["transport_and_active_travel_pots"][0]["citation"]["verbatim_row_label"] = "TfL pass-through receipts"
-    ok, errs, _ = validate_record(bad_pot_split, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(bad_pot_split, audit_strict=True)
     assert not ok and any("tfl pass-through" in e for e in errs)
     split_tfl_phrase = _rec()
     split_tfl_phrase["transport_and_active_travel_pots"][0]["description"] = "TfL"
     split_tfl_phrase["transport_and_active_travel_pots"][0]["citation"]["verbatim_row_label"] = "pass-through receipts"
-    ok, errs, _ = validate_record(split_tfl_phrase, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(split_tfl_phrase, audit_strict=True)
     assert not ok and any("tfl pass-through" in e for e in errs)
     relative_tfl_inclusion = _rec()
     relative_tfl_inclusion["transport_and_active_travel_pots"][0]["description"] = (
         "TfL pass-through excluded, which is included in this pot"
     )
-    ok, errs, _ = validate_record(relative_tfl_inclusion, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(relative_tfl_inclusion, audit_strict=True)
     assert not ok and any("tfl pass-through" in e for e in errs)
     for bad_tfl_desc in (
         "TfL pass-through excluded; it is included in this pot",
@@ -208,7 +208,7 @@ def test_generic_tfl_elizabeth_line_project_and_exclusion_wording() -> None:
     ):
         bad_tfl = _rec()
         bad_tfl["transport_and_active_travel_pots"][0]["description"] = bad_tfl_desc
-        ok, errs, _ = validate_record(bad_tfl, audit_strict=True)
+        ok, errs, _ = validate_business_rules_without_source_audit(bad_tfl, audit_strict=True)
         assert not ok and any("tfl pass-through" in e for e in errs)
 
 

@@ -722,7 +722,7 @@ def _city_amount_in_cited_row(
         if not _amount_appears_on_page(amount, candidate):
             continue
         if amount == 0 and not re.search(
-            r"(?:£\s*)?0(?:\.00)?(?=\s|$|[;,)])|\b(?:nil|none|n/a)\b",
+            r"(?:£\s*)?0(?:\.00)?(?=\s|$|[;,)])",
             candidate,
             re.IGNORECASE,
         ):
@@ -1020,7 +1020,7 @@ def validate_record(
         required = {"cil_schedule_2_para_1": {"para_1a_demand_notices_issued", "para_1b_receipts_in_year", "para_1c_prior_receipts_unallocated", "para_1e_expenditure_in_year", "para_1f_allocated_not_spent", "para_1l_i_retained_in_year_strategic", "para_1l_ii_retained_prior_strategic", "para_1l_iii_retained_in_year_ncil", "para_1l_iv_retained_prior_ncil"}, "s106_schedule_2_para_3": {"para_3a_secured_in_year", "para_3b_received_in_year", "para_3c_prior_received_unallocated", "para_3e_allocated_not_spent", "para_3f_spent_in_year", "para_3i_total_retained_end_of_year"}}
         opt_cil, scalar_cil = {"para_1d_prior_receipts_allocated_in_year", "para_1g_iii_admin_expenses"}, {"mayoral_cil_excluded_gbp", "total_unspent_borough_cil_gbp", "ncil_open_bidding_window"}
         headline_cit_cil = {"mayoral_cil_excluded_gbp_citation", "total_unspent_borough_cil_gbp_citation"}
-        row_keys, cit_keys = {"amount_gbp", "reporting_basis", "excludes_mayoral_cil", "is_derived", "derivation_note", "citation"}, {"source_url", "page_number", "table_ref", "verbatim_row_label"}
+        row_keys, cit_keys = {"amount_gbp", "reporting_basis", "excludes_mayoral_cil", "is_derived", "derivation_note", "derivation_components", "citation"}, {"source_url", "page_number", "table_ref", "verbatim_row_label"}
         def _empty_cit(c: Any) -> bool:
             return isinstance(c, dict) and set(c) <= cit_keys and c.get("source_url") == "" and c.get("page_number") is None and c.get("verbatim_row_label") is None and c.get("table_ref") in (None, "", "Schedule 2 Summary")
         for sec_name, req_keys in required.items():
@@ -1037,7 +1037,7 @@ def validate_record(
                 elif k not in req_keys and not (sec_name == "cil_schedule_2_para_1" and k in opt_cil):
                     is_bad = True
                 else:
-                    is_bad = not isinstance(v, dict) or not (set(v) <= row_keys) or "amount_gbp" not in v or v["amount_gbp"] is not None or v.get("reporting_basis") != "not_reported" or v.get("excludes_mayoral_cil") is not None or v.get("is_derived", False) is not False or v.get("derivation_note") not in (None, "") or not _empty_cit(v.get("citation"))
+                    is_bad = not isinstance(v, dict) or not (set(v) <= row_keys) or "amount_gbp" not in v or v["amount_gbp"] is not None or v.get("reporting_basis") != "not_reported" or v.get("excludes_mayoral_cil") is not None or v.get("is_derived", False) is not False or v.get("derivation_note") not in (None, "") or v.get("derivation_components") not in (None, []) or not _empty_cit(v.get("citation"))
                 if is_bad:
                     errors.append(f"missing_2025_26 LPA must not contain fabricated {sec_name}.{k}")
         return len(errors) == 0, errors, warnings
@@ -1654,59 +1654,105 @@ def validate_record(
                 if doc_path is None:
                     emit_derived_cell_audit(f"[H1.2] {path}: derived components require verified local source bytes")
                 else:
-                    if ft == "html" and str(pnum).strip() == bundle_labels_by_url.get(_source_url_key(src_url), ""):
-                        component_pages: set[int | str] = {"all"}
-                        component_cache_key = (doc_path, "all", _source_url_key(src_url))
-                    elif ft == "html":
-                        component_pages = {pnum}
-                        component_cache_key = (doc_path, str(pnum), _source_url_key(src_url))
-                    else:
-                        component_pages = set(_parse_cited_page_numbers(pnum))
-                        component_cache_key = (doc_path, str(pnum), _source_url_key(src_url))
-                    if component_cache_key not in cells_cache:
-                        cells_cache[component_cache_key] = (
-                            _tc.extract_html_table_cells(page_map["html"], "all" if component_pages == {"all"} else pnum)
-                            if ft == "html"
-                            else load_cells_for_document(doc_path, ft, pages=_parse_cited_page_numbers(pnum))
-                        )
-                    source_cells = cells_cache[component_cache_key]
                     note = str(obj.get("derivation_note") or "")
                     allowed_component_streams = {expected_stream} if expected_stream else set()
                     if re.search(r"\b(?:ncil|neighbourhood\s+cil)\b", note, re.I):
                         allowed_component_streams.add("Neighbourhood_CIL")
-                    if not source_cells:
-                        emit_derived_cell_audit(f"[H1.2] {path}: derived components have no page-bound table-cell evidence")
+                    components = obj.get("derivation_components")
+                    if not isinstance(components, list) or len(components) != len(operands):
+                        emit_derived_cell_audit(
+                            f"[H1.2] {path}: each derived operand requires one explicit derivation_components citation"
+                        )
                     else:
-                        for operand in operands:
-                            bound_cells = []
-                            for cell in source_cells:
-                                if cell.page_number not in component_pages:
-                                    continue
-                                parsed_cell = _tc.parse_cell_amount(
-                                    cell.raw_cell_text,
-                                    allow_any_decimal=cell.unit_scale == 1000,
-                                    allow_unit_suffix=cell.unit_scale == 1_000_000,
-                                )
-                                if parsed_cell is None or cell.unit_scale is None:
-                                    continue
-                                if abs(parsed_cell * Decimal(str(cell.unit_scale)) - Decimal(str(operand))) > Decimal("0.01"):
-                                    continue
-                                cell_stream_text = f"{cell.row_label} {cell.col_header}"
-                                cell_streams = set()
-                                if re.search(r"\bmayoral(?:\s+cil)?\b|\bmcil\d?\b", cell_stream_text, re.I):
-                                    cell_streams.add("Mayoral_CIL")
-                                if re.search(r"\bborough\s+cil\b", cell_stream_text, re.I):
-                                    cell_streams.add("Borough_CIL")
-                                if re.search(r"\b(?:ncil|neighbourhood\s+cil)\b", cell_stream_text, re.I):
-                                    cell_streams.add("Neighbourhood_CIL")
-                                if re.search(r"\bs\s*106\b", cell_stream_text, re.I):
-                                    cell_streams.add("S106")
-                                if cell_streams and cell_streams.intersection(allowed_component_streams):
-                                    bound_cells.append(cell)
-                            if len(bound_cells) != 1:
-                                state = "ambiguous" if bound_cells else "missing"
+                        parent_table_id = str(cit.get("table_id") or "")
+                        if not parent_table_id:
+                            emit_derived_cell_audit(
+                                f"[H1.2] {path}: derived amount citation requires table_id to bind its component cells"
+                            )
+                        normalized_note = " ".join(note.casefold().split())
+                        for operand, component in zip(operands, components, strict=True):
+                            if not isinstance(component, dict):
+                                emit_derived_cell_audit(f"[H1.2] {path}: derived component must be an object")
+                                continue
+                            component_amount = component.get("amount_gbp")
+                            component_stream = component.get("funding_stream")
+                            component_cit = component.get("citation")
+                            if not isinstance(component_amount, (int, float)) or isinstance(component_amount, bool):
+                                emit_derived_cell_audit(f"[H1.2] {path}: derived component amount_gbp must be numeric")
+                                continue
+                            if abs(float(component_amount) - operand) > 0.01:
                                 emit_derived_cell_audit(
-                                    f"[H1.2] {path}: derived component (£{operand:,.2f}) has {state} cell-level funding-stream binding on cited page {pnum}"
+                                    f"[H1.2] {path}: derivation component amount (£{float(component_amount):,.2f}) does not match formula operand (£{operand:,.2f})"
+                                )
+                                continue
+                            if component_stream not in allowed_component_streams:
+                                emit_derived_cell_audit(
+                                    f"[H1.2] {path}: derived component (£{operand:,.2f}) funding_stream {component_stream!r} is not allowed for this total"
+                                )
+                                continue
+                            if not isinstance(component_cit, dict):
+                                emit_derived_cell_audit(f"[H1.2] {path}: derived component requires a citation object")
+                                continue
+                            component_source = str(component_cit.get("source_url") or "")
+                            component_page = component_cit.get("page_number")
+                            component_label = str(component_cit.get("verbatim_row_label") or "")
+                            component_table_id = str(component_cit.get("table_id") or "")
+                            component_header = str(component_cit.get("col_header") or "")
+                            component_raw_text = str(component_cit.get("raw_cell_text") or "")
+                            component_table_ref = str(component_cit.get("table_ref") or "")
+                            normalized_label = " ".join(component_label.casefold().split())
+                            if (
+                                not component_source
+                                or _source_url_key(component_source) != _source_url_key(src_url)
+                                or component_page != pnum
+                                or not component_label
+                                or not component_table_id
+                                or component_table_id != parent_table_id
+                                or not component_header
+                                or not component_raw_text
+                                or (cit.get("table_ref") and component_table_ref != str(cit.get("table_ref")))
+                                or not normalized_label
+                                or normalized_label not in normalized_note
+                            ):
+                                emit_derived_cell_audit(
+                                    f"[H1.2] {path}: derived component (£{operand:,.2f}) citation must bind the stated row, column, source page, and parent table"
+                                )
+                                continue
+                            if ft == "html":
+                                bundle_label = bundle_labels_by_url.get(_source_url_key(component_source), "")
+                                bundled_component = str(component_page).strip() == bundle_label and bool(bundle_label)
+                                html_page = "all" if bundled_component else component_page
+                                component_pages: set[int | str] = {"all"} if bundled_component else {component_page}
+                                component_cache_key = (doc_path, str(html_page), _source_url_key(component_source))
+                                if component_cache_key not in cells_cache:
+                                    # A bundled URL maps to one verified canonical page fragment in page_map,
+                                    # so parsing the fragment as a whole remains page-scoped.
+                                    cells_cache[component_cache_key] = _tc.extract_html_table_cells(
+                                        str(page_map["html"]), html_page
+                                    )
+                            else:
+                                component_page_numbers = _parse_cited_page_numbers(component_page)
+                                component_pages = set(component_page_numbers)
+                                component_cache_key = (doc_path, str(component_page), _source_url_key(component_source))
+                                if component_cache_key not in cells_cache:
+                                    cells_cache[component_cache_key] = load_cells_for_document(
+                                        doc_path, ft, pages=component_page_numbers
+                                    )
+                            component_cells = cells_cache[component_cache_key]
+                            ok_component, _, component_message = _tc.verify_cell_citation(
+                                float(component_amount),
+                                component_label,
+                                component_cells,
+                                col_header=component_header,
+                                table_id=component_table_id,
+                                raw_cell_text=component_raw_text,
+                                page_numbers=component_pages,
+                                expected_funding_stream=str(component_stream),
+                                expected_reporting_year=str(data.get("reporting_year") or "") or None,
+                            )
+                            if not ok_component:
+                                emit_derived_cell_audit(
+                                    f"[H1.2] {path}: derived component (£{operand:,.2f}) source cell verification failed: {component_message}"
                                 )
             elif (
                 not has_complete_cell_evidence

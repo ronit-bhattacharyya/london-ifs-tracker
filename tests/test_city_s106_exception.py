@@ -17,13 +17,14 @@ from scripts.city_s106_exception import (
     city_s106_exception_key,
     is_verified_city_s106_spend,
 )
+from scripts.extract_and_validate import _city_amount_in_cited_row
 from scripts.extract_and_validate import validate_record as _validate_record
 from scripts.retrieval_engine import build_index
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def validate_record(*args, **kwargs):
+def validate_business_rules_without_source_audit(*args, **kwargs):
     kwargs.setdefault("require_raw_dir", False)
     return _validate_record(*args, **kwargs)
 
@@ -43,6 +44,15 @@ def test_synthetic_source_mode_is_limited_to_checked_in_sample_fixture(tmp_path:
             tmp_path / "index.db",
             allow_synthetic_sources=True,
         )
+
+
+def test_city_zero_prose_requires_an_explicit_numeric_zero() -> None:
+    assert _city_amount_in_cited_row(0.0, "Transport contribution", "Transport contribution: £0.00")
+    assert not _city_amount_in_cited_row(
+        0.0,
+        "Transport contribution",
+        "Transport contribution: none of the receipts are currently available.",
+    )
 
 
 def _cited_spend_rows() -> list[dict]:
@@ -72,7 +82,7 @@ def test_only_two_source_backed_city_spend_rows_match() -> None:
     rows = _cited_spend_rows()
     record["transport_and_active_travel_pots"] = rows
     assert all(is_verified_city_s106_spend(record["lpa_code"], record["source_documents"], p) for p in rows)
-    _, errors, _ = validate_record(record, audit_strict=True)
+    _, errors, _ = validate_business_rules_without_source_audit(record, audit_strict=True)
     assert not any("Mayoral CIL contamination" in error for error in errors), errors
 
 
@@ -104,7 +114,7 @@ def test_matching_name_alone_does_not_bypass_mcil_guard(change: str) -> None:
         pot["source_table_type"] = "remaining_balance"
     assert not is_verified_city_s106_spend(code, docs, pot)
     record.update(lpa_code=code, source_documents=docs, transport_and_active_travel_pots=[pot])
-    _, errors, _ = validate_record(record)
+    _, errors, _ = validate_business_rules_without_source_audit(record)
     assert any("Mayoral CIL contamination" in error for error in errors)
 
 

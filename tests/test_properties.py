@@ -20,7 +20,7 @@ from scripts.extract_and_validate import _amount_appears_on_page
 from scripts.extract_and_validate import validate_record as _validate_record
 
 
-def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+def validate_business_rules_without_source_audit(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
     kwargs.setdefault("require_raw_dir", False)
     return _validate_record(*args, **kwargs)
 
@@ -50,7 +50,7 @@ def _missing_rec() -> dict[str, Any]:
 def test_cil_1l_reconciliation_exact_1000_boundary(delta: float, expect_fail: bool) -> None:
     rec = _rec()
     rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp"] = round(1_250_000.0 + delta, 2)
-    ok, errs, _ = validate_record(rec, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(rec, audit_strict=True)
     assert ok is (not expect_fail) and (any("CIL reconciliation drift" in e for e in errs) is expect_fail)
 
 
@@ -63,7 +63,7 @@ def test_prop_cil_1l_sum_reconciliation_boundary(p1: float, p2: float, p3: float
     for k, v in zip(("para_1l_i_retained_in_year_strategic", "para_1l_ii_retained_prior_strategic", "para_1l_iii_retained_in_year_ncil", "para_1l_iv_retained_prior_ncil"), (p1, p2, p3, p4), strict=True):
         cil[k]["amount_gbp"] = v
     cil["total_unspent_borough_cil_gbp"] = round(total + delta, 2)
-    ok, errs, _ = validate_record(rec, audit_strict=True)
+    ok, errs, _ = validate_business_rules_without_source_audit(rec, audit_strict=True)
     diff = abs(total - cil["total_unspent_borough_cil_gbp"])
     assert (diff <= 1000.0 + 1e-6 or (not ok and any("CIL reconciliation drift" in e for e in errs))) and (diff >= 1000.0 - 1e-6 or not any("CIL reconciliation drift" in e for e in errs))
 
@@ -73,7 +73,7 @@ def test_prop_cil_1l_sum_reconciliation_boundary(p1: float, p2: float, p3: float
 def test_prop_reg61_5pct_admin_cap_always_enforced(p1b: float, excess: float) -> None:
     rec, p1g = _rec(), round(0.0505 * p1b + 1.0 + excess, 2)
     rec["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["amount_gbp"], rec["cil_schedule_2_para_1"]["para_1g_iii_admin_expenses"]["amount_gbp"], rec["cil_schedule_2_para_1"]["para_1e_expenditure_in_year"]["amount_gbp"] = p1b, p1g, p1g + 1000.0
-    assert not validate_record(rec, audit_strict=True)[0] and any("exceeds Reg 61 5% cap" in e for e in validate_record(rec, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=True)[0] and any("exceeds Reg 61 5% cap" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1])
 
 
 @settings(max_examples=60, deadline=None)
@@ -81,7 +81,7 @@ def test_prop_reg61_5pct_admin_cap_always_enforced(p1b: float, excess: float) ->
 def test_prop_blended_mcil_4pct_admin_coincidence_always_caught(p1b: float, mcil: float) -> None:
     rec, p1g = _rec(), round(0.05 * p1b + 0.04 * mcil, 2)
     rec["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["amount_gbp"], rec["cil_schedule_2_para_1"]["mayoral_cil_excluded_gbp"], rec["cil_schedule_2_para_1"]["para_1e_expenditure_in_year"]["amount_gbp"], rec["cil_schedule_2_para_1"]["para_1g_iii_admin_expenses"]["amount_gbp"], rec["cil_schedule_2_para_1"]["para_1g_iii_admin_expenses"]["excludes_mayoral_cil"] = p1b, mcil, p1g + 1000.0, p1g, True
-    assert not validate_record(rec, audit_strict=True)[0] and any("5% BCIL + 4% MCIL" in e for e in validate_record(rec, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=True)[0] and any("5% BCIL + 4% MCIL" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1])
 
 
 @settings(max_examples=50, deadline=None)
@@ -92,7 +92,7 @@ def test_prop_in_year_retained_cannot_exceed_receipts(p1b: float, p1l_i: float, 
     rec = _rec()
     cil = rec["cil_schedule_2_para_1"]
     cil["para_1b_receipts_in_year"]["amount_gbp"], cil["para_1l_i_retained_in_year_strategic"]["amount_gbp"], cil["para_1l_iii_retained_in_year_ncil"]["amount_gbp"], cil["total_unspent_borough_cil_gbp"] = p1b, p1l_i, p1l_iii, round(in_yr + 500_000.0, 2)
-    assert any("In-year retained CIL" in e for e in validate_record(rec, audit_strict=True)[1]) == (in_yr > p1b + 1000.0)
+    assert any("In-year retained CIL" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1]) == (in_yr > p1b + 1000.0)
 
 
 @settings(max_examples=60, deadline=None)
@@ -100,7 +100,7 @@ def test_prop_in_year_retained_cannot_exceed_receipts(p1b: float, p1l_i: float, 
 def test_prop_mcil_keyword_contamination_always_rejected(kw: str, upper: bool, in_desc: bool) -> None:
     rec, txt = _rec(), f"prefix {kw.upper() if upper else kw.title()} suffix"
     (rec["transport_and_active_travel_pots"][0] if in_desc else rec["transport_and_active_travel_pots"][0]["citation"])["description" if in_desc else "verbatim_row_label"] = txt
-    assert not validate_record(rec, audit_strict=False)[0] and any("Mayoral CIL contamination" in e for e in validate_record(rec, audit_strict=False)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=False)[0] and any("Mayoral CIL contamination" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=False)[1])
 
 
 @settings(max_examples=30, deadline=None)
@@ -110,7 +110,7 @@ def test_prop_mcil_included_in_borough_total_rejected(mcil_amt: float, field: st
     cil = rec["cil_schedule_2_para_1"]
     cil[field]["amount_gbp"], cil[field]["excludes_mayoral_cil"] = round(cil[field]["amount_gbp"] + mcil_amt, 2), False
     cil["para_1b_receipts_in_year"]["amount_gbp"], cil["total_unspent_borough_cil_gbp"] = max(cil["para_1b_receipts_in_year"]["amount_gbp"], cil["para_1l_i_retained_in_year_strategic"]["amount_gbp"] + 200_000.0), round(sum(cil[k]["amount_gbp"] for k in ("para_1l_i_retained_in_year_strategic", "para_1l_ii_retained_prior_strategic", "para_1l_iii_retained_in_year_ncil", "para_1l_iv_retained_prior_ncil")), 2)
-    assert not validate_record(rec, audit_strict=True)[0] and any("excludes_mayoral_cil=false" in e for e in validate_record(rec, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=True)[0] and any("excludes_mayoral_cil=false" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1])
 
 
 @settings(max_examples=40, deadline=None)
@@ -118,13 +118,13 @@ def test_prop_mcil_included_in_borough_total_rejected(mcil_amt: float, field: st
 def test_prop_editorial_brackets_in_label_always_flagged(note: str) -> None:
     rec = _rec()
     rec["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]["verbatim_row_label"] = f"Demand [{note}]"
-    assert not validate_record(rec, audit_strict=True)[0] and any("[H1.2]" in e and "editorial commentary" in e for e in validate_record(rec, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=True)[0] and any("[H1.2]" in e and "editorial commentary" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1])
 
 
 @pytest.mark.parametrize("target", ["pots", "omit_cil", "null_cil", "empty_cil", "omit_row", "bad_sec", "active_window", "unknown_cit", "extra_key", "total_str", "bad_basis", "mcil_scalar", "s106_3i", "pots_false"])
 def test_missing_2025_26_rejects_omitted_and_fabricated_fields(target: str) -> None:
     clean = _missing_rec()
-    assert validate_record(clean, audit_strict=True)[0] is True
+    assert validate_business_rules_without_source_audit(clean, audit_strict=True)[0] is True
     bad = copy.deepcopy(clean)
     cil = bad["cil_schedule_2_para_1"]
     if target == "omit_cil":
@@ -142,21 +142,21 @@ def test_missing_2025_26_rejects_omitted_and_fabricated_fields(target: str) -> N
     else:
         k, v = {"active_window": ("ncil_open_bidding_window", "open"), "unknown_cit": ("extra_citation", {"amount_gbp": 100.0}), "total_str": ("total_unspent_borough_cil_gbp", "100.0"), "bad_basis": ("para_1b_receipts_in_year", _m(None, excl=None) | {"reporting_basis": "in_year"}), "mcil_scalar": ("mayoral_cil_excluded_gbp", 100.0)}[target]
         cil[k] = v
-    assert not validate_record(bad, audit_strict=True)[0] and any("missing_2025_26 LPA" in e for e in validate_record(bad, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(bad, audit_strict=True)[0] and any("missing_2025_26 LPA" in e for e in validate_business_rules_without_source_audit(bad, audit_strict=True)[1])
 
 
 @pytest.mark.parametrize("value", [123.45, "123.45", [123.45], {"reporting_basis": "not_reported"}, {"amount_gbp": 0.0, "reporting_basis": "not_reported"}, {"amount_gbp": None, "reporting_basis": "not_reported", "is_derived": True, "citation": {"source_url": "", "page_number": None, "verbatim_row_label": None}}, {"amount_gbp": None, "reporting_basis": "not_reported", "derivation_note": "est", "citation": {"source_url": "", "page_number": None, "verbatim_row_label": None}}, {"amount_gbp": None, "reporting_basis": "not_reported", "citation": {"source_url": URL, "page_number": 4, "verbatim_row_label": "Unverified"}}, {"amount_gbp": None, "reporting_basis": "not_reported", "citation": {"source_url": "", "page_number": None, "table_ref": "Table 4", "verbatim_row_label": None}}, {"amount_gbp": None, "reporting_basis": "not_reported", "citation": {"source_url": "", "page_number": None, "verbatim_row_label": None, "amount_gbp": 1.0}}])
 def test_missing_2025_26_rejects_malformed_or_unverified_rows(value: object) -> None:
     bad = _missing_rec()
     bad["source_documents"], bad["cil_schedule_2_para_1"]["para_1b_receipts_in_year"] = [{"url": URL, "file_type": "html", "sha256": "0" * 64, "local_path": "raw/E09000099/ifs.html", "doc_role": "main_ifs"}], value
-    assert not validate_record(bad, audit_strict=True)[0] and any("missing_2025_26 LPA must not contain fabricated cil_schedule_2_para_1.para_1b_receipts_in_year" in e for e in validate_record(bad, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(bad, audit_strict=True)[0] and any("missing_2025_26 LPA must not contain fabricated cil_schedule_2_para_1.para_1b_receipts_in_year" in e for e in validate_business_rules_without_source_audit(bad, audit_strict=True)[1])
 
 
 @pytest.mark.parametrize("value", [None, False, 0, "", {}, (), 123.45, "123.45", [123.45]])
 def test_missing_2025_26_requires_pots_to_be_an_empty_list(value: object) -> None:
     bad = _missing_rec()
     bad["transport_and_active_travel_pots"] = value
-    assert not validate_record(bad, audit_strict=True)[0]
+    assert not validate_business_rules_without_source_audit(bad, audit_strict=True)[0]
 
 
 @settings(max_examples=60, deadline=None)
@@ -179,7 +179,7 @@ def test_amount_after_blank_balance_cells_is_not_treated_as_negative() -> None:
 def test_prop_duplicate_pot_always_detected(stream: str, cat: str, status: str, amount: float) -> None:
     rec, pot = _rec(), {"funding_stream": stream, "category": cat, "status": status, "source_table_type": "remaining_balance", "amount_gbp": amount, "description": "Camden Rd lane", "citation": {"source_url": URL, "page_number": 2, "table_ref": "T4", "verbatim_row_label": "Camden Rd Lane"}}
     rec["transport_and_active_travel_pots"] = [pot, copy.deepcopy(pot)]
-    assert not validate_record(rec, audit_strict=True)[0] and any("duplicates an earlier pot" in e for e in validate_record(rec, audit_strict=True)[1])
+    assert not validate_business_rules_without_source_audit(rec, audit_strict=True)[0] and any("duplicates an earlier pot" in e for e in validate_business_rules_without_source_audit(rec, audit_strict=True)[1])
 
 
 @settings(max_examples=80, deadline=None)

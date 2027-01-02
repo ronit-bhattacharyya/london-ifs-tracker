@@ -106,6 +106,36 @@
             "null"
           ]
         },
+        "derivation_components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "amount_gbp",
+              "funding_stream",
+              "citation"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount_gbp": {
+                "type": "number",
+                "minimum": 0
+              },
+              "funding_stream": {
+                "type": "string",
+                "enum": [
+                  "Borough_CIL",
+                  "Neighbourhood_CIL",
+                  "Mayoral_CIL",
+                  "S106"
+                ]
+              },
+              "citation": {
+                "$ref": "#/$defs/citation"
+              }
+            }
+          }
+        },
         "citation": {
           "$ref": "#/$defs/citation"
         }
