@@ -24,10 +24,14 @@ import hashlib
 import importlib
 import json
 import math
+import os
 import re
 import sqlite3
+import stat
 import sys
+import tempfile
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,6 +54,8 @@ if __package__:
     from .city_s106_exception import city_s106_exception_key
 else:
     from city_s106_exception import city_s106_exception_key
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 UNSPENT_QUERY_RE = re.compile(
     r"\b(?:unspent|unallocated|(?:have\s+|has\s+|are\s+|is\s+)?not\s+(?:(?:currently|yet)\s+)?(?:(?:to\s+be|been)\s+)?spent|(?:haven't|hasn't|aren't|isn't|wasn't|weren't)\s+(?:(?:currently|yet)\s+)?(?:(?:to\s+be|been)\s+)?spent|yet\s+(?:to\s+be\s+)?spent)\b",
@@ -197,6 +203,7 @@ def _is_mcil_contaminated(text: str) -> bool:
 
 
 def init_db(conn: sqlite3.Connection) -> None:
+    _guard_builder_connection(conn)
     conn.executescript(
         """
         PRAGMA journal_mode=WAL;
@@ -327,12 +334,609 @@ def build_index(
     fixture_parsed_dir = Path(__file__).resolve().parent.parent / "sample_data" / "parsed"
     if allow_synthetic_sources and parsed_dir.resolve() != fixture_parsed_dir.resolve():
         raise ValueError("synthetic source mode is restricted to the checked-in sample_data/parsed fixtures")
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    if db_path.exists():
-        db_path.unlink()
+    target_path = db_path.parent.resolve() / db_path.name
+    _reject_live_database_target(target_path)
+    _reject_production_database_filename(target_path)
+    return _build_index_at_path(
+        parsed_dir,
+        lpas_csv,
+        hotspots_json,
+        target_path,
+        raw_dir,
+        allow_synthetic_sources=allow_synthetic_sources,
+    )
 
-    conn = sqlite3.connect(str(db_path))
-    init_db(conn)
+
+def _normalized_db_path(path: Path) -> str:
+    normalized = os.path.normcase(os.path.abspath(path))
+    if os.name == "nt":
+        drive, tail = os.path.splitdrive(normalized)
+        normalized = drive + os.sep.join(part.rstrip(" .") for part in tail.split(os.sep))
+    return normalized
+
+
+def _normalized_db_name(name: str) -> str:
+    # Case-fold and canonicalize names even on POSIX: an insensitive or
+    # normalization-insensitive mount can alias a missing live file before
+    # samefile() has an inode to compare.
+    return unicodedata.normalize("NFKC", name).casefold().rstrip(" .")
+
+
+def _live_database_paths() -> set[Path]:
+    canonical_path = REPO_ROOT / "data" / "lcc_search.db"
+    paths = {canonical_path.absolute(), canonical_path.resolve()}
+    if configured_db := os.environ.get("LCC_DB_PATH"):
+        configured_path = Path(configured_db)
+        paths.add(configured_path.absolute())
+        paths.add(configured_path.resolve())
+    return paths
+
+
+def _guard_builder_connection(conn: sqlite3.Connection) -> None:
+    for _sequence, _schema, filename in conn.execute("PRAGMA database_list"):
+        if filename:
+            db_path = Path(filename)
+            _reject_live_database_target(db_path)
+            _reject_production_database_filename(db_path)
+
+
+def _reject_live_database_target(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError("Index build targets must not be symlinks.")
+    for live_path in _live_database_paths():
+        if _normalized_db_path(path) == _normalized_db_path(live_path):
+            raise ValueError("Direct writes to the live database are disabled; use daily_sync.py's promotion lock.")
+        try:
+            if (os.path.samefile(path.parent, live_path.parent)
+                    and _normalized_db_name(path.name) == _normalized_db_name(live_path.name)):
+                raise ValueError("Direct writes to the live database are disabled; use daily_sync.py's promotion lock.")
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        try:
+            if os.path.samefile(path, live_path):
+                raise ValueError("Direct writes to the live database are disabled; use daily_sync.py's promotion lock.")
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+
+
+def _reject_production_database_filename(path: Path) -> None:
+    for live_path in _live_database_paths():
+        if _normalized_db_name(path.name) == _normalized_db_name(live_path.name):
+            raise ValueError(
+                "Index builders must use a staging database filename; daily_sync.py publishes production databases."
+            )
+
+
+def _reject_unsafe_database_replacement(path: Path) -> None:
+    """Avoid pairing a newly replaced main DB with stale SQLite sidecars."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError(
+            "Refusing to replace an existing database entry; use SQLite backup publication for existing databases."
+        )
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(f"{path}{suffix}")
+        try:
+            sidecar.lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError(
+            f"Refusing to publish while SQLite sidecar {sidecar.name} exists; clear it through SQLite publication."
+        )
+
+
+def _reject_unsafe_database_replacement_at(directory_fd: int, name: str) -> None:
+    """Check a destination relative to its pinned directory handle (POSIX)."""
+    try:
+        os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError(
+            "Refusing to replace an existing database entry; use SQLite backup publication for existing databases."
+        )
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            os.stat(f"{name}{suffix}", dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        raise ValueError(
+            f"Refusing to publish while SQLite sidecar {name}{suffix} exists; clear it through SQLite publication."
+        )
+
+
+def _windows_reject_unsafe_database_replacement_at(directory_handle: int, name: str) -> None:
+    """Check a Windows destination relative to its pinned directory handle."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _IoStatusBlock(ctypes.Structure):
+        _fields_ = [("Status", ctypes.c_void_p), ("Information", ctypes.c_size_t)]
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(_UnicodeString)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    ntdll = getattr(ctypes, "WinDLL")("ntdll")  # noqa: B009
+    open_relative = ntdll.NtCreateFile
+    open_relative.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), wintypes.ULONG,
+        ctypes.POINTER(_ObjectAttributes), ctypes.POINTER(_IoStatusBlock),
+        wintypes.LPVOID, wintypes.ULONG, wintypes.ULONG, wintypes.ULONG,
+        wintypes.ULONG, wintypes.LPVOID, wintypes.ULONG,
+    ]
+    open_relative.restype = wintypes.LONG
+    kernel32 = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)  # noqa: B009
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    entries = [(name, "database")]
+    entries.extend((f"{name}{suffix}", "sidecar") for suffix in ("-wal", "-shm", "-journal"))
+    not_found_statuses = {0xC000000F, 0xC0000034, 0xC000003A}
+    for entry_name, entry_type in entries:
+        encoded_name = entry_name.encode("utf-16le")
+        name_buffer = ctypes.create_unicode_buffer(entry_name)
+        unicode_name = _UnicodeString(
+            len(encoded_name), len(encoded_name) + 2,
+            ctypes.cast(name_buffer, wintypes.LPWSTR),
+        )
+        object_attributes = _ObjectAttributes(
+            ctypes.sizeof(_ObjectAttributes), directory_handle,
+            ctypes.pointer(unicode_name), 0x40, None, None,  # OBJ_CASE_INSENSITIVE
+        )
+        entry_handle = wintypes.HANDLE()
+        io_status = _IoStatusBlock()
+        status = open_relative(
+            ctypes.byref(entry_handle), 0x00100000 | 0x80,  # SYNCHRONIZE | FILE_READ_ATTRIBUTES
+            ctypes.byref(object_attributes), ctypes.byref(io_status), None,
+            0, 0x1 | 0x2 | 0x4, 1, 0x40 | 0x20, None, 0,  # FILE_OPEN, non-directory, synchronous
+        )
+        unsigned_status = status & 0xFFFFFFFF
+        if unsigned_status == 0:
+            close_handle(entry_handle)
+            if entry_type == "database":
+                raise ValueError(
+                    "Refusing to replace an existing database entry; use SQLite backup publication for existing databases."
+                )
+            raise ValueError(
+                f"Refusing to publish while SQLite sidecar {entry_name} exists; clear it through SQLite publication."
+            )
+        if unsigned_status in not_found_statuses:
+            continue
+        if unsigned_status == 0xC00000BA:  # STATUS_FILE_IS_A_DIRECTORY
+            raise ValueError(f"Refusing to publish while destination entry {entry_name} exists.")
+        raise OSError(
+            f"Could not inspect pinned destination entry {entry_name!r} "
+            f"(NTSTATUS 0x{unsigned_status:08x})."
+        )
+
+
+def _replace_staged_index(
+    staged_path: Path,
+    target_path: Path,
+    *,
+    staged_directory_identity: tuple[int, int],
+    staged_file_identity: tuple[int, int],
+    destination_directory_identity: tuple[int, int],
+) -> None:
+    """Publish only into an empty path within a pinned destination directory."""
+    _reject_production_database_filename(target_path)
+    if os.name == "nt":
+        _windows_replace_in_pinned_directory(staged_path, target_path,
+                                             staged_directory_identity, staged_file_identity,
+                                             destination_directory_identity)
+        return
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    # Pin the private staging directory before opening the destination. This
+    # keeps a destination-path swap from substituting the staged source.
+    source_directory = os.open(staged_path.parent, directory_flags)
+    try:
+        source_identity = os.fstat(source_directory)
+        if (source_identity.st_dev, source_identity.st_ino) != staged_directory_identity:
+            raise ValueError("Staged index directory changed before publication.")
+        source_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        source_file_descriptor = os.open(staged_path.name, source_flags, dir_fd=source_directory)
+        try:
+            source_file = os.fstat(source_file_descriptor)
+            if (source_file.st_dev, source_file.st_ino) != staged_file_identity:
+                raise ValueError("Staged index file changed before publication.")
+            target_directory = os.open(target_path.parent, directory_flags)
+            try:
+                destination_identity = os.fstat(target_directory)
+                if (destination_identity.st_dev, destination_identity.st_ino) != destination_directory_identity:
+                    raise ValueError("Destination directory changed before publication.")
+                _reject_unsafe_database_replacement_at(target_directory, target_path.name)
+                # An SQLite writer creates the main entry before its sidecars.
+                # If one races this check, the no-replace link below fails on
+                # that entry instead of pairing its WAL or journal with ours.
+                if not sys.platform.startswith("linux"):
+                    raise RuntimeError(
+                        "Safe staged-file publication is supported on Linux and Windows only."
+                    )
+                descriptor_dir = Path("/proc/self/fd")
+                if not descriptor_dir.is_dir():
+                    raise RuntimeError(
+                        "Safe Linux publication requires an available /proc/self/fd mount."
+                    )
+                os.link(descriptor_dir / str(source_file_descriptor), target_path.name,
+                        dst_dir_fd=target_directory, follow_symlinks=True)
+                published_file = os.stat(
+                    target_path.name, dir_fd=target_directory, follow_symlinks=False
+                )
+                if ((published_file.st_dev, published_file.st_ino)
+                        != (source_file.st_dev, source_file.st_ino)):
+                    raise RuntimeError(
+                        "Published index entry does not match the opened staged file."
+                    )
+            finally:
+                os.close(target_directory)
+        finally:
+            os.close(source_file_descriptor)
+    finally:
+        os.close(source_directory)
+
+
+def _windows_replace_in_pinned_directory(
+    staged_path: Path,
+    target_path: Path,
+    staged_directory_identity: tuple[int, int],
+    staged_file_identity: tuple[int, int],
+    destination_directory_identity: tuple[int, int],
+) -> None:
+    if os.name != "nt":
+        raise RuntimeError("Native Windows publication can only run on Windows.")
+    import ctypes
+    from ctypes import wintypes
+
+    class _FileRenameInfo(ctypes.Structure):
+        _fields_ = [
+            ("ReplaceIfExists", wintypes.BOOLEAN),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.DWORD),
+            ("FileName", ctypes.c_wchar * 1),
+        ]
+
+    class _FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+    class _FileInformation(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD), ("ftCreationTime", _FileTime),
+            ("ftLastAccessTime", _FileTime), ("ftLastWriteTime", _FileTime),
+            ("dwVolumeSerialNumber", wintypes.DWORD), ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD), ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD), ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    class _IoStatusBlock(ctypes.Structure):
+        _fields_ = [("Status", ctypes.c_void_p), ("Information", ctypes.c_size_t)]
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(_UnicodeString)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    win_dll = getattr(ctypes, "WinDLL")  # noqa: B009
+    win_error = getattr(ctypes, "WinError")  # noqa: B009
+    get_last_error = getattr(ctypes, "get_last_error")  # noqa: B009
+    kernel32 = win_dll("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                            wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel32.GetFileInformationByHandle
+    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_FileInformation)]
+    get_info.restype = wintypes.BOOL
+    ntdll = win_dll("ntdll")
+    open_relative = ntdll.NtCreateFile
+    open_relative.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), wintypes.ULONG,
+        ctypes.POINTER(_ObjectAttributes), ctypes.POINTER(_IoStatusBlock),
+        wintypes.LPVOID, wintypes.ULONG, wintypes.ULONG, wintypes.ULONG,
+        wintypes.ULONG, wintypes.LPVOID, wintypes.ULONG,
+    ]
+    open_relative.restype = wintypes.LONG
+    set_info = ntdll.NtSetInformationFile
+    set_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_IoStatusBlock), wintypes.LPVOID,
+                         wintypes.ULONG, wintypes.ULONG]
+    set_info.restype = wintypes.LONG
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    invalid_handle = wintypes.HANDLE(-1).value
+    share_all = 0x1 | 0x2 | 0x4
+    open_existing, file_flag_backup_semantics = 3, 0x02000000
+    file_list_directory, file_add_file, file_read_attributes = 0x1, 0x2, 0x80
+    source = invalid_handle
+    source_directory = invalid_handle
+    destination = invalid_handle
+    verified_destination = invalid_handle
+    try:
+        source_directory = create_file(
+            str(staged_path.parent), file_list_directory | file_read_attributes, share_all,
+            None, open_existing, file_flag_backup_semantics, None,
+        )
+        if source_directory == invalid_handle:
+            raise win_error(get_last_error())
+        source_directory_info = _FileInformation()
+        if not get_info(source_directory, ctypes.byref(source_directory_info)):
+            raise win_error(get_last_error())
+        source_directory_identity = (
+            source_directory_info.dwVolumeSerialNumber,
+            (source_directory_info.nFileIndexHigh << 32) | source_directory_info.nFileIndexLow,
+        )
+        if source_directory_identity != staged_directory_identity:
+            raise ValueError(
+                f"Staged index directory changed before publication: "
+                f"expected={staged_directory_identity!r}, actual={source_directory_identity!r}."
+            )
+
+        encoded_source_name = staged_path.name.encode("utf-16le")
+        source_name_buffer = ctypes.create_unicode_buffer(staged_path.name)
+        source_name = _UnicodeString(
+            len(encoded_source_name), len(encoded_source_name) + 2,
+            ctypes.cast(source_name_buffer, wintypes.LPWSTR),
+        )
+        source_attributes = _ObjectAttributes(
+            ctypes.sizeof(_ObjectAttributes), source_directory,
+            ctypes.pointer(source_name), 0x40, None, None,  # OBJ_CASE_INSENSITIVE
+        )
+        source_io_status = _IoStatusBlock()
+        source_handle = wintypes.HANDLE()
+        source_status = open_relative(
+            ctypes.byref(source_handle), 0x00100000 | 0x10000 | file_read_attributes,
+            ctypes.byref(source_attributes), ctypes.byref(source_io_status), None,
+            0, share_all, 1, 0x40 | 0x20 | 0x00200000, None, 0,
+            # FILE_OPEN, non-directory, synchronous, and open the entry itself.
+        )
+        if source_status != 0:
+            raise OSError(
+                f"Could not open staged index relative to its pinned directory "
+                f"(NTSTATUS 0x{source_status & 0xffffffff:08x})."
+            )
+        source = source_handle.value
+        source_info = _FileInformation()
+        if not get_info(source, ctypes.byref(source_info)):
+            raise win_error(get_last_error())
+        staged_native_identity = (source_info.dwVolumeSerialNumber,
+                                 (source_info.nFileIndexHigh << 32) | source_info.nFileIndexLow)
+        if staged_native_identity != staged_file_identity:
+            raise ValueError("Staged index file changed before publication.")
+        if source_info.dwFileAttributes & (0x10 | 0x400):
+            raise ValueError("Staged index entry must be a regular file, not a directory or reparse point.")
+
+        destination = create_file(str(target_path.parent),
+                                  file_list_directory | file_add_file | file_read_attributes,
+                                  share_all, None, open_existing, file_flag_backup_semantics, None)
+        if destination == invalid_handle:
+            raise win_error(get_last_error())
+        destination_info = _FileInformation()
+        if not get_info(destination, ctypes.byref(destination_info)):
+            raise win_error(get_last_error())
+        destination_identity = (
+            destination_info.dwVolumeSerialNumber,
+            (destination_info.nFileIndexHigh << 32) | destination_info.nFileIndexLow,
+        )
+        if destination_identity != destination_directory_identity:
+            raise ValueError("Destination directory changed before publication.")
+        verified_destination = create_file(
+            str(target_path.parent),
+            file_list_directory | file_read_attributes,
+            share_all,
+            None,
+            open_existing,
+            file_flag_backup_semantics,
+            None,
+        )
+        if verified_destination == invalid_handle:
+            raise win_error(get_last_error())
+        verified_destination_info = _FileInformation()
+        if not get_info(verified_destination, ctypes.byref(verified_destination_info)):
+            raise win_error(get_last_error())
+        verified_destination_identity = (
+            verified_destination_info.dwVolumeSerialNumber,
+            (verified_destination_info.nFileIndexHigh << 32) | verified_destination_info.nFileIndexLow,
+        )
+        if destination_identity != verified_destination_identity:
+            raise ValueError("Destination directory changed before publication.")
+        close_handle(verified_destination)
+        verified_destination = invalid_handle
+        # Inspect the pinned destination itself. A check through target_path
+        # could inspect a different directory after a path swap.
+        _windows_reject_unsafe_database_replacement_at(destination, target_path.name)
+        # The native rename below is no-replace. A concurrent SQLite writer
+        # must create the main entry before any sidecar, so it makes the rename
+        # fail rather than pairing its WAL or journal with this staged file.
+
+        encoded_name = target_path.name.encode("utf-16le")
+        filename_offset = _FileRenameInfo.FileName.offset
+        buffer = ctypes.create_string_buffer(filename_offset + len(encoded_name))
+        rename_info = ctypes.cast(buffer, ctypes.POINTER(_FileRenameInfo)).contents
+        rename_info.ReplaceIfExists = False
+        rename_info.RootDirectory = destination
+        rename_info.FileNameLength = len(encoded_name)
+        ctypes.memmove(ctypes.addressof(buffer) + filename_offset, encoded_name, len(encoded_name))
+        io_status = _IoStatusBlock()
+        status = set_info(source, ctypes.byref(io_status), buffer, len(buffer), 10)  # FileRenameInformation
+        if status != 0:
+            raise OSError(f"Pinned Windows index replacement failed (NTSTATUS 0x{status & 0xffffffff:08x})")
+    finally:
+        if verified_destination != invalid_handle:
+            close_handle(verified_destination)
+        if destination != invalid_handle:
+            close_handle(destination)
+        if source != invalid_handle:
+            close_handle(source)
+        if source_directory != invalid_handle:
+            close_handle(source_directory)
+
+
+def _windows_native_path_identity(path: Path, *, directory: bool = False) -> tuple[int, int]:
+    """Return a Windows file identity using the same native API as publication."""
+    if os.name != "nt":
+        raise RuntimeError("Native Windows file identities are only available on Windows.")
+    import ctypes
+    from ctypes import wintypes
+
+    class _FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+    class _FileInformation(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD), ("ftCreationTime", _FileTime),
+            ("ftLastAccessTime", _FileTime), ("ftLastWriteTime", _FileTime),
+            ("dwVolumeSerialNumber", wintypes.DWORD), ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD), ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD), ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    win_dll = getattr(ctypes, "WinDLL")  # noqa: B009
+    kernel32 = win_dll("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel32.GetFileInformationByHandle
+    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(_FileInformation)]
+    get_info.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    backup_semantics = 0x02000000 if directory else 0
+    handle = create_file(str(path), 0x80, 0x1 | 0x2 | 0x4, None, 3, backup_semantics, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise getattr(ctypes, "WinError")(getattr(ctypes, "get_last_error")())  # noqa: B009
+    try:
+        info = _FileInformation()
+        if not get_info(handle, ctypes.byref(info)):
+            raise getattr(ctypes, "WinError")(getattr(ctypes, "get_last_error")())  # noqa: B009
+        return (
+            info.dwVolumeSerialNumber,
+            (info.nFileIndexHigh << 32) | info.nFileIndexLow,
+        )
+    finally:
+        close_handle(handle)
+
+
+def _build_index_at_path(
+    parsed_dir: Path,
+    lpas_csv: Path,
+    hotspots_json: Path,
+    db_path: Path,
+    raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
+) -> dict[str, Any]:
+    """Build privately, then publish through the guarded atomic replacement."""
+    target_path = db_path.parent.resolve() / db_path.name
+    _reject_live_database_target(db_path)
+    _reject_production_database_filename(target_path)
+    _reject_unsafe_database_replacement(target_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    destination_directory_info = target_path.parent.lstat()
+    if not stat.S_ISDIR(destination_directory_info.st_mode):
+        raise ValueError("Staging destination parent must be a real directory, not a symlink or file.")
+    destination_directory_identity = (
+        _windows_native_path_identity(target_path.parent, directory=True)
+        if os.name == "nt"
+        else (destination_directory_info.st_dev, destination_directory_info.st_ino)
+    )
+    with tempfile.TemporaryDirectory(prefix=f".{target_path.name}.", dir=target_path.parent) as directory:
+        current_destination_info = target_path.parent.lstat()
+        current_destination_identity = (
+            _windows_native_path_identity(target_path.parent, directory=True)
+            if os.name == "nt"
+            else (current_destination_info.st_dev, current_destination_info.st_ino)
+        )
+        if (not stat.S_ISDIR(current_destination_info.st_mode)
+                or current_destination_identity != destination_directory_identity):
+            raise ValueError("Destination directory changed before the private build started.")
+        staged_path = Path(directory) / target_path.name
+        staged_directory_info = os.stat(staged_path.parent)
+        staged_directory_identity = (
+            _windows_native_path_identity(staged_path.parent, directory=True)
+            if os.name == "nt"
+            else (staged_directory_info.st_dev, staged_directory_info.st_ino)
+        )
+        if staged_directory_identity[0] != destination_directory_identity[0]:
+            raise ValueError("Private staging and destination must be on the same filesystem for safe publication.")
+        conn = sqlite3.connect(str(staged_path))
+        try:
+            _guard_builder_connection(conn)
+            staged_file_info = os.stat(staged_path, follow_symlinks=False)
+            staged_file_identity = (
+                _windows_native_path_identity(staged_path)
+                if os.name == "nt"
+                else (staged_file_info.st_dev, staged_file_info.st_ino)
+            )
+            init_db(conn)
+            if allow_synthetic_sources and raw_dir is None:
+                summary = _populate_index(
+                    conn, parsed_dir, lpas_csv, hotspots_json, allow_synthetic_sources=True
+                )
+            elif allow_synthetic_sources:
+                summary = _populate_index(
+                    conn, parsed_dir, lpas_csv, hotspots_json, raw_dir,
+                    allow_synthetic_sources=True,
+                )
+            elif raw_dir is None:
+                summary = _populate_index(conn, parsed_dir, lpas_csv, hotspots_json)
+            else:
+                summary = _populate_index(conn, parsed_dir, lpas_csv, hotspots_json, raw_dir)
+            conn.commit()
+        finally:
+            conn.close()
+        _replace_staged_index(staged_path, target_path,
+                              staged_directory_identity=staged_directory_identity,
+                              staged_file_identity=staged_file_identity,
+                              destination_directory_identity=destination_directory_identity)
+        summary["db_path"] = str(db_path)
+        return summary
+
+
+def _populate_index(
+    conn: sqlite3.Connection,
+    parsed_dir: Path,
+    lpas_csv: Path,
+    hotspots_json: Path,
+    raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
+) -> dict[str, Any]:
+    _guard_builder_connection(conn)
 
     # 1. Load 35 LPAs baseline from CSV
     lpa_registry: dict[str, dict[str, Any]] = {}
@@ -644,11 +1248,7 @@ def build_index(
         "INSERT INTO meta VALUES ('parsed_snapshot_sha256', ?)",
         (parsed_snapshot_sha256(parsed_dir),),
     )
-    conn.commit()
-    conn.close()
-
     return {
-        "db_path": str(db_path),
         "built_at_utc": now_utc,
         "lpas_total": len(lpa_registry),
         "pots_indexed": len(raw_pots),

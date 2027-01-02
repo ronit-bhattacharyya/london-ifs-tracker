@@ -13,31 +13,106 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-_ACTIVE_PROMOTION_LOCKS: contextvars.ContextVar[frozenset[Path]] = contextvars.ContextVar(
-    "active_promotion_locks", default=frozenset()
+_ACTIVE_PROMOTION_LOCKS: contextvars.ContextVar[
+    tuple[int, frozenset[tuple[Path, tuple[int, int], tuple[int, int]]]]
+] = contextvars.ContextVar(
+    "active_promotion_locks", default=(0, frozenset())
 )
+
+
+def _clear_inherited_promotion_lock_authority() -> None:
+    _ACTIVE_PROMOTION_LOCKS.set((0, frozenset()))
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_clear_inherited_promotion_lock_authority)
 
 
 @contextlib.contextmanager
 def promotion_lock(data_dir: Path) -> Iterator[None]:
-    """Serialize production writers and identify the active lock in this execution context."""
-    lock = data_dir / ".lcc-promotion.lock"
+    """Serialize canonical and configured production writers in this process."""
+    lock_owner_pid = os.getpid()
+    lock_dirs = {data_dir.resolve()}
+    if configured_db := os.environ.get("LCC_DB_PATH"):
+        lock_dirs.add(Path(configured_db).resolve().parent)
+    ordered_dirs = sorted(lock_dirs, key=str)
+    created: list[tuple[Path, tuple[int, int], tuple[int, int]]] = []
     try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise RuntimeError(f"Promotion lock exists: {lock}; confirm no run is active before removing it") from exc
-    active = _ACTIVE_PROMOTION_LOCKS.get()
-    token = _ACTIVE_PROMOTION_LOCKS.set(active | {data_dir.resolve()})
-    try:
-        yield
+        for lock_dir in ordered_dirs:
+            parent_info = lock_dir.lstat()
+            if not stat.S_ISDIR(parent_info.st_mode):
+                raise RuntimeError(f"Promotion lock parent is not a real directory: {lock_dir}")
+            parent_identity = (parent_info.st_dev, parent_info.st_ino)
+            lock = lock_dir / ".lcc-promotion.lock"
+            try:
+                lock.mkdir()
+            except FileExistsError as exc:
+                raise RuntimeError(
+                    f"Promotion lock exists: {lock}; confirm no run is active before removing it"
+                ) from exc
+            lock_info = lock.lstat()
+            if not stat.S_ISDIR(lock_info.st_mode):
+                raise RuntimeError(f"Promotion lock was replaced during acquisition: {lock}")
+            created.append((lock, parent_identity, (lock_info.st_dev, lock_info.st_ino)))
+
+        owner_pid, inherited = _ACTIVE_PROMOTION_LOCKS.get()
+        if owner_pid != os.getpid():
+            inherited = frozenset()
+        active_instances = frozenset(
+            (path.parent, parent_identity, lock_identity)
+            for path, parent_identity, lock_identity in created
+        )
+        token = _ACTIVE_PROMOTION_LOCKS.set((os.getpid(), inherited | active_instances))
+        try:
+            yield
+        finally:
+            if os.getpid() == lock_owner_pid:
+                _ACTIVE_PROMOTION_LOCKS.reset(token)
     finally:
-        _ACTIVE_PROMOTION_LOCKS.reset(token)
-        lock.rmdir()
+        # A fork inherits the context-manager stack, including `created`. Only
+        # the process that made the directories may remove the parent's locks.
+        if os.getpid() == lock_owner_pid:
+            for lock, expected_parent_identity, expected_lock_identity in reversed(created):
+                try:
+                    parent_info = lock.parent.lstat()
+                except FileNotFoundError:
+                    continue
+                if (not stat.S_ISDIR(parent_info.st_mode)
+                        or (parent_info.st_dev, parent_info.st_ino) != expected_parent_identity):
+                    continue
+                try:
+                    current_info = lock.lstat()
+                except FileNotFoundError:
+                    continue
+                current_identity = (current_info.st_dev, current_info.st_ino)
+                if current_identity == expected_lock_identity and stat.S_ISDIR(current_info.st_mode):
+                    lock.rmdir()
 
 
 def _require_promotion_lock(data_dir: Path) -> None:
-    if data_dir.resolve() not in _ACTIVE_PROMOTION_LOCKS.get():
-        raise RuntimeError("Live database writes require the active promotion_lock")
+    expected = data_dir.resolve()
+    owner_pid, active = _ACTIVE_PROMOTION_LOCKS.get()
+    if owner_pid == os.getpid():
+        expected_entry = next((entry for entry in active if entry[0] == expected), None)
+        if expected_entry is not None:
+            _path, expected_parent_identity, expected_lock_identity = expected_entry
+            try:
+                parent_info = expected.lstat()
+            except FileNotFoundError:
+                parent_info = None
+            if (parent_info is None or not stat.S_ISDIR(parent_info.st_mode)
+                    or (parent_info.st_dev, parent_info.st_ino) != expected_parent_identity):
+                raise RuntimeError("Live database writes require the active promotion_lock")
+            lock = expected / ".lcc-promotion.lock"
+            try:
+                current_info = lock.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                current_identity = (current_info.st_dev, current_info.st_ino)
+                if stat.S_ISDIR(current_info.st_mode) and current_identity == expected_lock_identity:
+                    return
+    raise RuntimeError("Live database writes require the active promotion_lock")
 
 
 def _validate_live_database_files(path: Path) -> None:

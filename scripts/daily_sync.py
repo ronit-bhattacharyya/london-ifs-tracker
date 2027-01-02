@@ -30,6 +30,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import uuid
 from collections import Counter
@@ -82,6 +83,40 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RAW_DOC_EXTENSIONS = (".pdf", ".docx", ".html", ".xlsx", ".csv")
 EXPECTED_LPAS = frozenset(f"E090000{i:02d}" for i in range(1, 34)) | {"MDC-OPDC", "MDC-LLDC"}
 GOLDEN_SHA256 = "14dee03ca41bfb7a67cfa7a82809ccb0c1e7e2bba3f0ddb961cddf79b39a2980"
+
+
+def _normalized_database_name(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold().rstrip(" .")
+
+
+def _staging_database_name(staging_out_dir: Path | None = None) -> str:
+    """Choose an unused stage filename distinct from configured production DBs."""
+    live_names = {_normalized_database_name("lcc_search.db")}
+    if configured_db := os.environ.get("LCC_DB_PATH"):
+        configured_path = Path(configured_db)
+        live_names.add(_normalized_database_name(configured_path.name))
+        live_names.add(_normalized_database_name(configured_path.resolve().name))
+
+    def available(candidate: str) -> bool:
+        if _normalized_database_name(candidate) in live_names:
+            return False
+        if staging_out_dir is None:
+            return True
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            try:
+                (staging_out_dir / f"{candidate}{suffix}").lstat()
+            except FileNotFoundError:
+                continue
+            return False
+        return True
+
+    candidate = "lcc_search.staging.db"
+    if available(candidate):
+        return candidate
+    while True:
+        candidate = f"lcc_search.staging.{uuid.uuid4().hex}.db"
+        if available(candidate):
+            return candidate
 
 
 def has_downloaded_raw_files(raw_dir: Path) -> bool:
@@ -683,7 +718,8 @@ def main() -> int:
         reject_redirected_input(staging_out_dir)
     else:
         staging_out_dir = data_dir
-    staging_artifact = staging_out_dir / "lcc_search.staging.db"
+    staging_db_name = _staging_database_name(staging_out_dir)
+    staging_artifact = staging_out_dir / staging_db_name
     prod_db = REPO_ROOT / "data" / "lcc_search.db"
     changelog_path = REPO_ROOT / "data" / "daily_changelog.json"
     pending_changelog_path = data_dir / ".daily_changelog.pending.json"
@@ -713,6 +749,7 @@ def main() -> int:
             raise RuntimeError("Canonical parsed records must not contain symlinks")
 
     remote_events = []
+    # This is the supported live database writer; build_index rejects direct live-target writes.
     with promotion_lock(data_dir), refresh_workspace(data_dir) as temp_dir:
         if not args.no_promote:
             recover_pending_changelog(prod_db, changelog_path, pending_changelog_path, data_dir / "last_eval_report.json")
@@ -755,7 +792,7 @@ def main() -> int:
                 if item.is_file():
                     item.chmod(item.stat().st_mode & ~0o222)
         captured_digest = snapshot_digest(inputs, snapshot)
-        staging_db = snapshot / "lcc_search.db"
+        staging_db = snapshot / staging_db_name
         staging_report = snapshot / "eval_report.json"
         promotion_id = uuid.uuid4().hex
 

@@ -1,0 +1,49 @@
+name: Windows Native Publication Tests
+
+on:
+  pull_request:
+    paths:
+      - "scripts/retrieval_engine.py"
+      - "scripts/sqlite_publication.py"
+      - "scripts/daily_sync.py"
+      - "tests/**"
+      - ".github/workflows/windows-native-publication.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-test.txt pytest httpx
+
+      - name: Test promotion locks and SQLite publication
+        run: python -m pytest -q tests/test_sqlite_publication.py
+
+      - name: Test Windows pinned-handle publication races
+        run: >-
+          python -m pytest -q
+          tests/test_api.py::test_windows_sidecar_check_uses_pinned_destination_handle
+          tests/test_api.py::test_windows_publication_refuses_target_created_after_pinned_check
+          tests/test_api.py::test_windows_publication_opens_staged_entry_relative_to_pinned_directory
+
+      - name: Test Windows index publication guards
+        run: >-
+          python -m pytest -q tests/test_api.py
+          -k "test_build_index or test_low_level or test_population_helper or test_staging_build or test_windows_sidecar or test_windows_publication"
+
+      - name: Test manifest-backed index builds
+        run: >-
+          python -m pytest -q tests/test_map_coverage.py tests/test_unallocated_intent.py
+          tests/test_shared_findings.py tests/test_deadline_coverage.py

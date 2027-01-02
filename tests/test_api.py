@@ -6,16 +6,20 @@ import copy
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import api.main as api_main
 import pytest
 from eval.eval_retrieval import evaluate as evaluate_retrieval
 from fastapi.testclient import TestClient
+from scripts import retrieval_engine
 from scripts.retrieval_engine import LCCRetrievalEngine, build_index
+from scripts.sqlite_publication import promotion_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -23,6 +27,811 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 def _sample_parsed_dir(tmp_path: Path, verified_source_builder) -> Path:
     source = REPO_ROOT / "sample_data" / "parsed"
     return verified_source_builder["copy_parsed_dir"](source, tmp_path / "sample_parsed")
+
+
+def test_build_index_rejects_live_database_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing database")
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", live_db)
+
+    assert live_db.read_bytes() == b"existing database"
+
+
+def test_build_index_rejects_missing_live_database_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", live_db)
+
+    assert not live_db.exists()
+
+
+def test_build_index_rejects_case_alias_of_missing_live_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    alias = live_db.with_name("LCC_SEARCH.DB")
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert not live_db.exists()
+    assert not alias.exists()
+
+
+@pytest.mark.parametrize("alias_name", ["lcc_search.db.", "lcc_search.db ", "ｌｃｃ_search.db"])
+def test_build_index_rejects_portable_normalization_aliases_of_live_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias_name: str
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    alias = tmp_path / "alternate" / alias_name
+
+    with pytest.raises(ValueError, match="staging database filename"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert not alias.parent.exists()
+
+
+def test_build_index_rejects_missing_live_database_mount_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    alias = tmp_path / "mounted-data" / "lcc_search.db"
+    real_samefile = os.path.samefile
+
+    def samefile(left: str | os.PathLike[str], right: str | os.PathLike[str]) -> bool:
+        if Path(left) == alias.parent and Path(right) == live_db.parent:
+            return True
+        return real_samefile(left, right)
+
+    monkeypatch.setattr(retrieval_engine.os.path, "samefile", samefile)
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert not live_db.exists()
+
+
+def test_build_index_rejects_case_alias_of_live_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing database")
+    alias = live_db.with_name("LCC_SEARCH.DB")
+    try:
+        same_file = os.path.samefile(alias, live_db)
+    except OSError:
+        same_file = False
+    if not same_file:
+        pytest.skip("The current filesystem treats differently cased paths as distinct files")
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert live_db.read_bytes() == b"existing database"
+
+
+def test_build_index_rejects_filesystem_alias_of_live_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing database")
+    alias = tmp_path / "mounted-data" / "lcc_search.db"
+    real_samefile = os.path.samefile
+
+    def samefile(left: str | os.PathLike[str], right: str | os.PathLike[str]) -> bool:
+        if Path(left) == alias and Path(right) == live_db:
+            return True
+        return real_samefile(left, right)
+
+    monkeypatch.setattr(retrieval_engine.os.path, "samefile", samefile)
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert live_db.read_bytes() == b"existing database"
+
+
+def test_build_index_rejects_windows_trailing_dot_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows normalizes trailing dots in file names")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing database")
+    alias = live_db.with_name("lcc_search.db.")
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", alias)
+
+    assert live_db.read_bytes() == b"existing database"
+
+
+def test_build_index_rejects_configured_live_database_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "custom" / "search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing custom database")
+    monkeypatch.setenv("LCC_DB_PATH", str(live_db))
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", live_db)
+
+    assert live_db.read_bytes() == b"existing custom database"
+
+
+def test_low_level_index_builder_rejects_live_database_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"existing database")
+
+    with pytest.raises(ValueError, match="promotion lock"):
+        retrieval_engine._build_index_at_path(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", live_db)
+
+    assert live_db.read_bytes() == b"existing database"
+
+
+def test_population_helper_rejects_live_database_connection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    with sqlite3.connect(live_db) as conn:
+        conn.execute("CREATE TABLE existing (value TEXT)")
+    conn = sqlite3.connect(live_db)
+    try:
+        with pytest.raises(ValueError, match="promotion lock"):
+            retrieval_engine._populate_index(
+                conn, tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json"
+            )
+    finally:
+        conn.close()
+
+
+def test_population_helper_rejects_attached_live_database_from_memory_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    with sqlite3.connect(live_db):
+        pass
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("ATTACH DATABASE ? AS attached", (str(live_db),))
+        with pytest.raises(ValueError, match="Direct writes to the live database"):
+            retrieval_engine._populate_index(
+                conn, tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json"
+            )
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("target_name", ["lcc_search.db", "configured-production.db"])
+def test_staging_build_rejects_production_database_name_even_with_promotion_lock(
+    target_name: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_root = tmp_path / "repo"
+    canonical_parent = repo_root / "data"
+    canonical_parent.mkdir(parents=True)
+    live_db = tmp_path / "live" / "configured-production.db"
+    live_db.parent.mkdir()
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", repo_root)
+    monkeypatch.setenv("LCC_DB_PATH", str(live_db))
+    target = tmp_path / "staging" / target_name
+    target.parent.mkdir()
+
+    with pytest.raises(ValueError, match="staging database filename"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert not target.exists()
+    with promotion_lock(canonical_parent):
+        with pytest.raises(ValueError, match="staging database filename"):
+            retrieval_engine.build_index(
+                tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+            )
+    assert not target.exists()
+
+
+def test_staging_build_rejects_configured_symlink_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_root = tmp_path / "repo"
+    (repo_root / "data").mkdir(parents=True)
+    production_target = tmp_path / "live" / "internal-index.sqlite"
+    production_target.parent.mkdir()
+    production_target.write_bytes(b"live database")
+    configured_path = tmp_path / "configured-production.db"
+    try:
+        configured_path.symlink_to(production_target)
+    except OSError:
+        pytest.skip("Creating symlinks is unavailable")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", repo_root)
+    monkeypatch.setenv("LCC_DB_PATH", str(configured_path))
+    target = tmp_path / "staging" / configured_path.name
+
+    with pytest.raises(ValueError, match="staging database filename"):
+        retrieval_engine.build_index(
+            tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+        )
+
+    assert not target.exists()
+    assert production_target.read_bytes() == b"live database"
+
+
+def test_staging_build_rejects_resolved_name_of_dangling_configured_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_root = tmp_path / "repo"
+    (repo_root / "data").mkdir(parents=True)
+    resolved_live_path = tmp_path / "live" / "lcc_search.staging.db"
+    configured_path = tmp_path / "configured-production.db"
+    try:
+        configured_path.symlink_to(resolved_live_path)
+    except OSError:
+        pytest.skip("Creating symlinks is unavailable")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", repo_root)
+    monkeypatch.setenv("LCC_DB_PATH", str(configured_path))
+    target = tmp_path / "staging" / resolved_live_path.name
+
+    assert not resolved_live_path.exists()
+    assert configured_path.resolve() == resolved_live_path.resolve()
+    with pytest.raises(ValueError, match="staging database filename"):
+        retrieval_engine.build_index(
+            tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+        )
+
+    assert not target.exists()
+
+
+def test_build_index_refuses_to_replace_existing_wal_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "existing.db"
+    target.parent.mkdir()
+    conn = sqlite3.connect(target)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE state (value TEXT)")
+        conn.execute("INSERT INTO state VALUES ('old snapshot')")
+        conn.commit()
+        assert Path(f"{target}-wal").exists()
+
+        with pytest.raises(ValueError, match="existing database"):
+            retrieval_engine.build_index(
+                tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+            )
+
+        assert conn.execute("SELECT value FROM state").fetchone()[0] == "old snapshot"
+    finally:
+        conn.close()
+
+
+def test_build_index_refuses_orphaned_wal_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "missing.db"
+    target.parent.mkdir()
+    Path(f"{target}-wal").write_bytes(b"uncheckpointed WAL")
+
+    with pytest.raises(ValueError, match="sidecar"):
+        retrieval_engine.build_index(
+            tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+        )
+
+    assert not target.exists()
+    assert Path(f"{target}-wal").read_bytes() == b"uncheckpointed WAL"
+
+
+def test_build_index_rejects_existing_symlink_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db, target = tmp_path / "data" / "lcc_search.db", tmp_path / "data" / "staged.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    try:
+        target.symlink_to(live_db)
+    except OSError:
+        pytest.skip("Creating symlinks is unavailable")
+
+    with pytest.raises(ValueError, match="symlink"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert live_db.read_bytes() == b"live database"
+
+
+def test_build_index_refuses_late_target_symlink_without_following(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    target = tmp_path / "data" / "staged.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'replacement database')")
+        try:
+            target.symlink_to(live_db)
+        except OSError:
+            pytest.skip("Creating symlinks is unavailable")
+        return {}
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    with pytest.raises(ValueError, match="existing database entry"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert target.is_symlink() and live_db.read_bytes() == b"live database"
+
+
+def test_build_index_does_not_overwrite_target_created_after_final_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows uses a native no-replace rename")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "raced.db"
+    target.parent.mkdir()
+    real_link = os.link
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def create_target_then_link(
+        source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object
+    ) -> None:
+        target.write_bytes(b"concurrent database")
+        Path(f"{target}-wal").write_bytes(b"concurrent writer WAL")
+        real_link(source, destination, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", create_target_then_link)
+    with pytest.raises(FileExistsError):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert target.read_bytes() == b"concurrent database"
+    assert Path(f"{target}-wal").read_bytes() == b"concurrent writer WAL"
+
+
+def test_build_index_does_not_publish_replaced_staged_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "raced-source.db"
+    target.parent.mkdir()
+    real_link = os.link
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def replace_staged_name(
+        source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object
+    ) -> None:
+        opened_path = Path(source).resolve(strict=True)
+        original_path = opened_path.with_name("built-original.db")
+        opened_path.rename(original_path)
+        opened_path.symlink_to("attacker-controlled.db")
+        real_link(source, destination, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", replace_staged_name)
+    retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    with sqlite3.connect(target) as conn:
+        assert conn.execute("SELECT value FROM meta WHERE key='fixture'").fetchone()[0] == "staged index"
+
+
+def test_build_index_places_private_stage_on_destination_filesystem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "same-filesystem.db"
+    target.parent.mkdir()
+    real_temporary_directory = retrieval_engine.tempfile.TemporaryDirectory
+    seen_dir: list[Path] = []
+
+    def track_temporary_directory(*args: Any, **kwargs: Any) -> Any:
+        seen_dir.append(Path(kwargs["dir"]))
+        return real_temporary_directory(*args, **kwargs)
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'same filesystem')")
+        return {}
+
+    monkeypatch.setattr(retrieval_engine.tempfile, "TemporaryDirectory", track_temporary_directory)
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert seen_dir == [target.parent]
+    assert target.is_file()
+    assert list(target.parent.iterdir()) == [target]
+
+
+def test_non_linux_posix_publication_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows uses native handle-relative publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    source_dir, destination_dir = tmp_path / "source", tmp_path / "destination"
+    source_dir.mkdir()
+    destination_dir.mkdir()
+    staged = source_dir / "staged.db"
+    staged.write_bytes(b"staged database")
+    source_dir_info = source_dir.stat()
+    staged_info = staged.stat()
+    destination_info = destination_dir.stat()
+    monkeypatch.setattr(retrieval_engine.sys, "platform", "darwin")
+
+    with pytest.raises(RuntimeError, match="Linux and Windows only"):
+        retrieval_engine._replace_staged_index(
+            staged,
+            destination_dir / "target.db",
+            staged_directory_identity=(source_dir_info.st_dev, source_dir_info.st_ino),
+            staged_file_identity=(staged_info.st_dev, staged_info.st_ino),
+            destination_directory_identity=(destination_info.st_dev, destination_info.st_ino),
+        )
+
+
+def test_windows_publication_entrypoint_rejects_non_windows_kernel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target = tmp_path / "staged.db", tmp_path / "target.db"
+    monkeypatch.setattr(retrieval_engine.os, "name", "posix")
+
+    with pytest.raises(RuntimeError, match="only run on Windows"):
+        retrieval_engine._windows_replace_in_pinned_directory(source, target, (0, 0), (0, 0), (0, 0))
+
+
+def test_build_index_rename_uses_pinned_parent_if_path_is_replaced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows rename is pinned through a native directory handle")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "data" / "staged.db"
+    live_db = tmp_path / "live" / "lcc_search.db"
+    target.parent.mkdir()
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    moved_parent = tmp_path / "data-original"
+    real_link = os.link
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'replacement database')")
+        return {}
+
+    def link_with_parent_swap(source: str, destination: str, **kwargs: object) -> None:
+        target.parent.rename(moved_parent)
+        target.parent.symlink_to(live_db.parent, target_is_directory=True)
+        try:
+            real_link(source, destination, **kwargs)
+        finally:
+            target.parent.unlink()
+            moved_parent.rename(target.parent)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", link_with_parent_swap)
+    retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    with sqlite3.connect(target) as conn:
+        assert conn.execute("SELECT value FROM meta WHERE key='fixture'").fetchone()[0] == "replacement database"
+    assert live_db.read_bytes() == b"live database"
+
+
+def test_build_index_rejects_parent_swap_before_destination_is_pinned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name == "nt":
+        pytest.skip("Windows validates the native destination handle identity")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    target = tmp_path / "data" / "staged.db"
+    live_db = tmp_path / "live" / "lcc_search.db"
+    target.parent.mkdir()
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    moved_parent = tmp_path / "data-original"
+    real_open, swapped = os.open, False
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged database')")
+        return {}
+
+    def open_with_parent_swap(path: str | os.PathLike[str], flags: int, *args: int, **kwargs: int) -> int:
+        nonlocal swapped
+        if Path(path) == target.parent and not swapped:
+            swapped = True
+            target.parent.rename(moved_parent)
+            target.parent.symlink_to(live_db.parent, target_is_directory=True)
+            try:
+                return real_open(path, flags, *args, **kwargs)
+            finally:
+                target.parent.unlink()
+                moved_parent.rename(target.parent)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "open", open_with_parent_swap)
+    with pytest.raises((ValueError, OSError)):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert swapped
+    assert live_db.read_bytes() == b"live database"
+    assert not target.exists()
+
+
+def test_build_index_cleans_private_stage_after_redirected_destination_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name == "nt":
+        pytest.skip("Creating symlinks is unavailable on this Windows runner")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    target = tmp_path / "data" / "staged.db"
+    live_db = tmp_path / "live" / "lcc_search.db"
+    target.parent.mkdir()
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    moved_parent = tmp_path / "data-original"
+    real_temporary_directory = retrieval_engine.tempfile.TemporaryDirectory
+
+    def temporary_directory_with_parent_swap(*args: object, **kwargs: object) -> object:
+        target.parent.rename(moved_parent)
+        target.parent.symlink_to(live_db.parent, target_is_directory=True)
+        return real_temporary_directory(*args, **kwargs)
+
+    monkeypatch.setattr(retrieval_engine.tempfile, "TemporaryDirectory", temporary_directory_with_parent_swap)
+    try:
+        with pytest.raises(ValueError, match="Destination directory changed"):
+            retrieval_engine.build_index(
+                tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+            )
+    finally:
+        target.parent.unlink()
+        moved_parent.rename(target.parent)
+
+    assert live_db.read_bytes() == b"live database"
+    assert list(live_db.parent.iterdir()) == [live_db]
+    assert not target.exists()
+
+
+def test_build_index_checks_opened_database_before_initializing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    live_db = tmp_path / "data" / "lcc_search.db"
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    target = tmp_path / "staging" / "staged.db"
+    real_connect = sqlite3.connect
+
+    def connect_live_database(_path: str, *args: object, **kwargs: object) -> sqlite3.Connection:
+        return real_connect(live_db, *args, **kwargs)
+
+    def fail_if_initialized(_conn: sqlite3.Connection) -> None:
+        pytest.fail("The live database connection must be rejected before initialization.")
+
+    monkeypatch.setattr(retrieval_engine.sqlite3, "connect", connect_live_database)
+    monkeypatch.setattr(retrieval_engine, "init_db", fail_if_initialized)
+    with pytest.raises(ValueError, match="Direct writes to the live database"):
+        retrieval_engine.build_index(
+            tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target
+        )
+    assert live_db.read_bytes() == b"live database"
+
+
+def test_build_index_rejects_live_filename_before_opening_destination_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    target = tmp_path / "data" / "lcc_search.db"
+    live_db = tmp_path / "live" / "lcc_search.db"
+    monkeypatch.setenv("LCC_DB_PATH", str(live_db))
+    target.parent.mkdir()
+    live_db.parent.mkdir()
+    live_db.write_bytes(b"live database")
+    (tmp_path / "repo" / "data").mkdir(parents=True)
+    with promotion_lock(tmp_path / "repo" / "data"):
+        with pytest.raises(ValueError, match="staging database filename"):
+            retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert live_db.read_bytes() == b"live database"
+    assert not target.exists()
+
+
+def test_low_level_publication_rejects_production_database_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_root = tmp_path / "repo"
+    live_dir = repo_root / "data"
+    live_dir.mkdir(parents=True)
+    target = live_dir / "lcc_search.db"
+    staged_dir = tmp_path / "staging"
+    staged_dir.mkdir()
+    staged = staged_dir / "staged.db"
+    staged.write_bytes(b"staged database")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", repo_root)
+    staged_dir_info = staged_dir.stat()
+    staged_info = staged.stat()
+    target_dir_info = target.parent.stat()
+    with pytest.raises(ValueError, match="staging database filename"):
+        retrieval_engine._replace_staged_index(
+            staged,
+            target,
+            staged_directory_identity=(staged_dir_info.st_dev, staged_dir_info.st_ino),
+            staged_file_identity=(staged_info.st_dev, staged_info.st_ino),
+            destination_directory_identity=(target_dir_info.st_dev, target_dir_info.st_ino),
+        )
+    assert not target.exists()
+    assert staged.read_bytes() == b"staged database"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory-handle check")
+def test_windows_sidecar_check_uses_pinned_destination_handle(tmp_path: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    destination = tmp_path / "destination"
+    moved_destination = tmp_path / "moved-destination"
+    destination.mkdir()
+    Path(f"{destination / 'candidate.db'}-wal").write_bytes(b"orphan WAL")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+    handle = create_file(
+        str(destination), 0x1 | 0x80, 0x1 | 0x2 | 0x4,
+        None, 3, 0x02000000, None,
+    )
+    assert handle != wintypes.HANDLE(-1).value
+    try:
+        destination.rename(moved_destination)
+        destination.mkdir()
+        with pytest.raises(ValueError, match="candidate.db-wal"):
+            retrieval_engine._windows_reject_unsafe_database_replacement_at(handle, "candidate.db")
+    finally:
+        close_handle(handle)
+        shutil.rmtree(destination, ignore_errors=True)
+        if moved_destination.exists():
+            moved_destination.rename(destination)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows no-replace rename check")
+def test_windows_publication_refuses_target_created_after_pinned_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    staged_directory = tmp_path / "staged"
+    destination_directory = tmp_path / "destination"
+    staged_directory.mkdir()
+    destination_directory.mkdir()
+    staged_path = staged_directory / "candidate.db"
+    target_path = destination_directory / "candidate.db"
+    staged_path.write_bytes(b"built database")
+
+    def create_target_after_check(_directory_handle: int, name: str) -> None:
+        assert name == target_path.name
+        target_path.write_bytes(b"concurrent writer")
+
+    monkeypatch.setattr(
+        retrieval_engine,
+        "_windows_reject_unsafe_database_replacement_at",
+        create_target_after_check,
+    )
+    with pytest.raises(OSError, match="Pinned Windows index replacement failed"):
+        retrieval_engine._replace_staged_index(
+            staged_path,
+            target_path,
+            staged_directory_identity=retrieval_engine._windows_native_path_identity(
+                staged_directory, directory=True
+            ),
+            staged_file_identity=retrieval_engine._windows_native_path_identity(staged_path),
+            destination_directory_identity=retrieval_engine._windows_native_path_identity(
+                destination_directory, directory=True
+            ),
+        )
+
+    assert target_path.read_bytes() == b"concurrent writer"
+    assert staged_path.read_bytes() == b"built database"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-relative stage open check")
+def test_windows_publication_opens_staged_entry_relative_to_pinned_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ctypes
+
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path / "repo")
+    staged_directory = tmp_path / "staged"
+    moved_staged_directory = tmp_path / "staged-original"
+    destination_directory = tmp_path / "destination"
+    staged_directory.mkdir()
+    destination_directory.mkdir()
+    staged_path = staged_directory / "candidate.db"
+    target_path = destination_directory / "candidate.db"
+    attacker_file = tmp_path / "attacker.db"
+    staged_path.write_bytes(b"original staged database")
+    attacker_file.write_bytes(b"attacker database")
+    expected_stage_directory = retrieval_engine._windows_native_path_identity(
+        staged_directory, directory=True
+    )
+    expected_staged_file = retrieval_engine._windows_native_path_identity(staged_path)
+    expected_destination_directory = retrieval_engine._windows_native_path_identity(
+        destination_directory, directory=True
+    )
+    real_win_dll = ctypes.WinDLL
+    swapped = False
+
+    class _FunctionProxy:
+        def __init__(self, function: object) -> None:
+            self._function = function
+
+        @property
+        def argtypes(self) -> object:
+            return self._function.argtypes  # type: ignore[attr-defined]
+
+        @argtypes.setter
+        def argtypes(self, value: object) -> None:
+            self._function.argtypes = value  # type: ignore[attr-defined]
+
+        @property
+        def restype(self) -> object:
+            return self._function.restype  # type: ignore[attr-defined]
+
+        @restype.setter
+        def restype(self, value: object) -> None:
+            self._function.restype = value  # type: ignore[attr-defined]
+
+        def __call__(self, *args: object) -> int:
+            nonlocal swapped
+            if not swapped:
+                swapped = True
+                staged_directory.rename(moved_staged_directory)
+                staged_directory.mkdir()
+                staged_path.write_bytes(attacker_file.read_bytes())
+            return self._function(*args)  # type: ignore[operator]
+
+    class _NtdllProxy:
+        def __init__(self, dll: object) -> None:
+            self._dll = dll
+            self.NtCreateFile = _FunctionProxy(dll.NtCreateFile)  # type: ignore[attr-defined]
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._dll, name)
+
+    def proxy_ntdll(name: str, *args: object, **kwargs: object) -> object:
+        dll = real_win_dll(name, *args, **kwargs)
+        return _NtdllProxy(dll) if name == "ntdll" else dll
+
+    monkeypatch.setattr(ctypes, "WinDLL", proxy_ntdll)
+    try:
+        retrieval_engine._replace_staged_index(
+            staged_path,
+            target_path,
+            staged_directory_identity=expected_stage_directory,
+            staged_file_identity=expected_staged_file,
+            destination_directory_identity=expected_destination_directory,
+        )
+
+        assert swapped
+        assert target_path.read_bytes() == b"original staged database"
+        assert staged_path.read_bytes() == b"attacker database"
+    finally:
+        shutil.rmtree(staged_directory, ignore_errors=True)
+        shutil.rmtree(moved_staged_directory, ignore_errors=True)
 
 
 @pytest.fixture(scope="module")

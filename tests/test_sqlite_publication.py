@@ -2,6 +2,8 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
+import sys
 from contextlib import closing
 
 import pytest
@@ -79,6 +81,109 @@ def test_pending_recovery_requires_active_promotion_lock(tmp_path):
         recover_pending_changelog(production, tmp_path / "changelog.json", pending)
 
     assert pending.exists()
+
+
+def test_promotion_lock_rejects_replaced_lock_directory(tmp_path):
+    lock = tmp_path / ".lcc-promotion.lock"
+    displaced_lock = tmp_path / ".lcc-promotion.lock.displaced"
+    try:
+        with promotion_lock(tmp_path):
+            lock.rename(displaced_lock)
+            lock.mkdir()
+            with pytest.raises(RuntimeError, match="active promotion_lock"):
+                publication._require_promotion_lock(tmp_path)
+
+        assert lock.is_dir(), "cleanup must not remove a replacement lock directory"
+    finally:
+        if lock.exists():
+            lock.rmdir()
+        if displaced_lock.exists():
+            displaced_lock.rmdir()
+
+
+def test_promotion_lock_rejects_lock_moved_under_replaced_parent(tmp_path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    displaced_parent = tmp_path / "data.displaced"
+    lock = data_dir / ".lcc-promotion.lock"
+
+    with promotion_lock(data_dir):
+        data_dir.rename(displaced_parent)
+        data_dir.mkdir()
+        (displaced_parent / ".lcc-promotion.lock").rename(lock)
+        with pytest.raises(RuntimeError, match="active promotion_lock"):
+            publication._require_promotion_lock(data_dir)
+
+    assert lock.is_dir(), "cleanup must not remove a lock under a replacement parent"
+
+
+def test_child_process_cannot_inherit_promotion_lock_authority(tmp_path):
+    lock_dir = tmp_path / "lock-child"
+    lock_dir.mkdir()
+    code = (
+        "from pathlib import Path; "
+        "from scripts.sqlite_publication import _require_promotion_lock; "
+        f"_require_promotion_lock(Path({str(lock_dir)!r}))"
+    )
+    with promotion_lock(lock_dir):
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+
+    assert result.returncode != 0
+    assert "active promotion_lock" in result.stderr
+
+
+def test_forked_child_cannot_inherit_or_release_promotion_lock(tmp_path):
+    if not hasattr(os, "fork"):
+        pytest.skip("Fork is unavailable on this platform")
+
+    class _ForkChildDone(BaseException):
+        def __init__(self, exit_code: int) -> None:
+            self.exit_code = exit_code
+
+    try:
+        with promotion_lock(tmp_path):
+            child_pid = os.fork()
+            if child_pid == 0:
+                try:
+                    publication._require_promotion_lock(tmp_path)
+                except RuntimeError:
+                    raise _ForkChildDone(0) from None
+                raise _ForkChildDone(1)
+            _, wait_status = os.waitpid(child_pid, 0)
+            assert (tmp_path / ".lcc-promotion.lock").is_dir()
+            publication._require_promotion_lock(tmp_path)
+    except _ForkChildDone as child_done:
+        os._exit(child_done.exit_code)
+
+    assert os.WIFEXITED(wait_status)
+    assert os.WEXITSTATUS(wait_status) == 0
+
+
+def test_promotion_lock_releases_after_exception(tmp_path):
+    with pytest.raises(ValueError, match="stop writer"):
+        with promotion_lock(tmp_path):
+            publication._require_promotion_lock(tmp_path)
+            raise ValueError("stop writer")
+
+    assert not (tmp_path / ".lcc-promotion.lock").exists()
+    with pytest.raises(RuntimeError, match="active promotion_lock"):
+        publication._require_promotion_lock(tmp_path)
+
+
+def test_child_cannot_impersonate_an_active_promotion_lock(tmp_path):
+    code = (
+        "from pathlib import Path; "
+        "from scripts.sqlite_publication import _require_promotion_lock; "
+        f"_require_promotion_lock(Path({str(tmp_path)!r}))"
+    )
+    with promotion_lock(tmp_path):
+        child_env = os.environ.copy()
+        child_env["LCC_ACTIVE_PROMOTION_LOCKS"] = json.dumps({str(tmp_path.resolve()): "any-token"})
+        result = subprocess.run([sys.executable, "-c", code], env=child_env,
+                                capture_output=True, text=True, check=False)
+
+    assert result.returncode != 0
+    assert "active promotion_lock" in result.stderr
 
 
 @pytest.mark.parametrize("link_type", ["hardlink", "symlink"])

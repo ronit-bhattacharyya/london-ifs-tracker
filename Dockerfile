@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements-api.txt
 # Copy runtime application, search index, and standalone UI
 COPY api/ ./api/
 COPY scripts/city_s106_exception.py ./scripts/city_s106_exception.py
+COPY scripts/sqlite_publication.py ./scripts/sqlite_publication.py
 COPY scripts/retrieval_engine.py ./scripts/retrieval_engine.py
 COPY scripts/publication_provenance.py ./scripts/publication_provenance.py
 COPY web/standalone.html ./web/standalone.html
