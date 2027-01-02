@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
 _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.I)
-_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:m|mn|millions?)\b|\bmillions?\b", re.I)
+_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|share|employees?|jobs?|fte|year|date|id|ref)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|share|employees?|jobs?|fte|date|id|ref)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
@@ -50,7 +51,7 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str) 
     context = global_ctx + " " + unit_context
     if _NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context):
         return None
-    return 1000.0 if _THOUSANDS_RE.search(hdr) else 1.0 if _CURRENCY_RE.search(hdr) else 1000.0 if _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if (_MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw)) and not _THOUSANDS_RE.search(context) else None
+    return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
 
 
 def _grid_to_cells(
@@ -58,7 +59,7 @@ def _grid_to_cells(
     bboxes: list[list[tuple[float, ...] | None]] | None = None,
     unit_context: str = "", global_unit_context: str = "",
 ) -> list[TableCell]:
-    if not rows:
+    if not rows or any(len(r) != len(rows[0]) for r in rows[1:]) or any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows[2:]):
         return []
     rows, boxes = list(rows), list(bboxes or [])
     headers = [" ".join(c.split()) for c in rows[0]]
@@ -100,7 +101,7 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
                 if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
                     continue
-                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes))
+                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes, unit_context=(page.crop((0, max(0, tbl.bbox[1] - 40), page.width, tbl.bbox[1])).extract_text() or "") if tbl.bbox[1] > 0 else ""))
     return out
 
 
@@ -162,7 +163,7 @@ def verify_cell_citation(
     parsed = parse_cell_amount(cell.raw_cell_text, decimal_places=3 if cell.unit_scale == 1000 else None)
     if parsed is None or cell.unit_scale is None:
         return False, None, f"no exact numeric cell matched row_label='{row_label}'"
-    drift = abs(parsed * cell.unit_scale - amount_gbp)
+    drift = abs(Decimal(str(parsed)) * Decimal(str(cell.unit_scale)) - Decimal(str(amount_gbp)))
     return (True, cell, "matched") if drift == 0 else (False, cell, f"cell mismatch{' (> £1,000 drift)' if drift > 1000.0 else ''}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})")
 
 
