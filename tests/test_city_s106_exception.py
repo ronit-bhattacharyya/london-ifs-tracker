@@ -17,10 +17,15 @@ from scripts.city_s106_exception import (
     city_s106_exception_key,
     is_verified_city_s106_spend,
 )
-from scripts.extract_and_validate import validate_record
+from scripts.extract_and_validate import validate_record as _validate_record
 from scripts.retrieval_engine import build_index
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def validate_record(*args, **kwargs):
+    kwargs.setdefault("require_raw_dir", False)
+    return _validate_record(*args, **kwargs)
 
 
 def _city() -> dict:

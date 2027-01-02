@@ -9,7 +9,8 @@ from scripts.extraction import table_cells
 
 
 def _write_pdf_table_fixture(
-    path: Path, header: str = "Amount", cell: str = "250.000", title: str = "Amounts in GBP thousands"
+    path: Path, header: str = "Amount", cell: str = "250.000", title: str = "Amounts in GBP thousands",
+    unrelated_text: str = "",
 ) -> list[table_cells.TableCell]:
     writer = pypdf.PdfWriter()
     page = writer.add_blank_page(width=300, height=300)
@@ -35,6 +36,8 @@ def _write_pdf_table_fixture(
         + cell.encode("ascii")
         + b") Tj ET"
     )
+    if unrelated_text:
+        stream.set_data(stream.get_data() + b" BT /F1 10 Tf 50 160 Td (" + unrelated_text.encode("ascii") + b") Tj ET")
     page[NameObject("/Contents")] = writer._add_object(stream)
     writer.write(path)
     return table_cells.extract_pdf_table_cells(path, [1])
@@ -232,6 +235,16 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "<tr><th scope='row'>Cycleway</th><td>250.000</td></tr></table>"
     )
     assert table_cells.verify_cell_citation(250000, "Cycleway", caption, col_header="Unspent", table_id="caption")[0]
+    qualified_caption = table_cells.extract_html_table_cells(
+        "<table id='qualified_caption'><caption>Mayoral CIL receipts (£)</caption>"
+        "<tr><th>Project</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
+    )[0]
+    assert table_cells.verify_cell_citation(
+        250, "Mayoral CIL / Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
+    )[0]
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -382,3 +395,13 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
         tmp_path / "table_cells_million_context.pdf", "Amount (GBP)", "250", "Amounts in GBP millions"
     )
     assert next(cell for cell in million_context if cell.col_index == 1).unit_scale is None
+    unrelated = _write_pdf_table_fixture(
+        tmp_path / "table_cells_unrelated_text.pdf", "Amount", "GBP 250", "Financial report",
+        unrelated_text="Amounts in GBP thousands",
+    )
+    unrelated_cell = next(cell for cell in unrelated if cell.col_index == 1)
+    assert unrelated_cell.unit_scale == 1
+    assert table_cells.verify_cell_citation(250, "Cycleway", unrelated, col_header="Amount", table_id="pdf_p1_t1")[0]
+    assert not table_cells.verify_cell_citation(
+        250000, "Cycleway", unrelated, col_header="Amount", table_id="pdf_p1_t1"
+    )[0]

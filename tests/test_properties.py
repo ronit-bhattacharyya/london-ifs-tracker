@@ -16,7 +16,13 @@ import scripts.geocode_pots as geocoder
 import scripts.retrieval_engine as retrieval_engine
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
-from scripts.extract_and_validate import _amount_appears_on_page, validate_record
+from scripts.extract_and_validate import _amount_appears_on_page
+from scripts.extract_and_validate import validate_record as _validate_record
+
+
+def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+    kwargs.setdefault("require_raw_dir", False)
+    return _validate_record(*args, **kwargs)
 
 REPO_ROOT, URL, PINNED_MCIL = Path(__file__).resolve().parent.parent, "https://www.westminster.gov.uk/ifs-2025-26.html", ("mayoral cil", "mcil", "mcil1", "mcil2", "crossrail", "elizabeth line cil")
 GBP_POS, GBP_NN = st.floats(0.01, 1e8, allow_nan=False, allow_infinity=False).map(lambda x: round(x, 2)), st.floats(0.0, 1e8, allow_nan=False, allow_infinity=False).map(lambda x: round(x, 2))

@@ -12,8 +12,14 @@ from typing import Any
 
 import pytest
 import scripts.extract_and_validate as validator_module
-from scripts.extract_and_validate import extract_docx_pages_with_table_breaks, main, validate_record
+from scripts.extract_and_validate import extract_docx_pages_with_table_breaks, main
 from scripts.publication_provenance import is_verified_main_ifs_source
+from scripts.extract_and_validate import validate_record as _validate_record
+
+
+def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+    kwargs.setdefault("require_raw_dir", False)
+    return _validate_record(*args, **kwargs)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = json.loads((REPO_ROOT / "config" / "ifs_schema.json").read_text(encoding="utf-8"))
@@ -336,6 +342,10 @@ def test_h1_2_strict_requires_field_level_citations_for_headline_amounts() -> No
 
 
 def test_audit_strict_requires_raw_dir_for_source_cell_verification(monkeypatch: pytest.MonkeyPatch) -> None:
+    ok, errors, _ = _validate_record(_valid_base_record(), SCHEMA, audit_strict=True)
+    assert ok is False
+    assert any("audit_strict requires raw_dir" in error for error in errors)
+
     monkeypatch.setattr(
         sys,
         "argv",

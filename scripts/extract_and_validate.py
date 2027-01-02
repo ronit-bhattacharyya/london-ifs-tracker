@@ -679,11 +679,14 @@ def validate_record(
     audit_strict: bool = False,
     raw_dir: Path | None = None,
     provenance_raw_dir: Path | None = None,
+    require_raw_dir: bool = True,
     manifest: dict[str, Any] | None = None,
     ocr_backend: Any = None,
 ) -> tuple[bool, list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
+    if audit_strict and require_raw_dir and raw_dir is None:
+        errors.append("audit_strict requires raw_dir for source and exact table-cell verification")
 
     def emit_audit(msg: str) -> None:
         if audit_strict:

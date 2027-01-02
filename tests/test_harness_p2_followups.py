@@ -9,8 +9,14 @@ from typing import Any
 
 import pytest
 import scripts.geocode_pots as geocoder
-from scripts.extract_and_validate import _amount_appears_on_page, validate_record
+from scripts.extract_and_validate import _amount_appears_on_page
+from scripts.extract_and_validate import validate_record as _validate_record
 from tests.test_properties import URL, _missing_rec, _rec
+
+
+def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+    kwargs.setdefault("require_raw_dir", False)
+    return _validate_record(*args, **kwargs)
 
 
 def _nom_http(lat2: str = "51.5045") -> Any:
