@@ -113,7 +113,7 @@ def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
         "<table id='inner'><tr><th>Row</th><th>Applications</th></tr><tr><td>Cycleway</td><td>3</td></tr></table>"
         "</td></tr></table>"
     )
-    assert {cell.table_id for cell in nested} == {"inner"}
+    assert nested == []
     assert not table_cells.verify_cell_citation(3, "Cycleway", nested, col_header="Amount (£)", table_id="outer")[0]
 
     adjacent_tables = table_cells.extract_html_table_cells(
@@ -169,7 +169,8 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[0]
 
     section_cases = (
-        ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Cycleway", 250),
+        ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Section / Cycleway", 250),
+        ([["Row", "Amount (£)"], ["2024/25", ""], ["Cycleway", "£250"]], "2024/25 / Cycleway", 250),
         ([["Row", "Amount (£)"], ["Old", "-"], ["New", "£250"]], "New", 250),
         ([["Row", "Amount"], ["Amounts £000s", ""], ["Cycleway", "250.000"]], "Cycleway", 250000),
     )
@@ -216,6 +217,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "CIL projects completed"], ["Cycleway", "3"]], "all", "projects", global_unit_context="CIL funding (£)"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "CIL schemes completed"], ["Cycleway", "3"]], "all", "schemes", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "No. of CIL schemes"], ["Cycleway", "3"]], "all", "scheme_count", global_unit_context="CIL funding (£)"
@@ -298,4 +302,9 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
     explicitly_scaled = _write_pdf_table_fixture(tmp_path / "table_cells_scaled.pdf", "Amount (GBP 000s)")
     assert table_cells.verify_cell_citation(
         250000, "Cycleway", explicitly_scaled, col_header="Amount (GBP 000s)", table_id="pdf_p1_t1"
+    )[0]
+    conflicting_scale = _write_pdf_table_fixture(tmp_path / "table_cells_conflict.pdf", "Amount (GBP)")
+    assert next(cell for cell in conflicting_scale if cell.col_index == 1).unit_scale is None
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", conflicting_scale, col_header="Amount (GBP)", table_id="pdf_p1_t1"
     )[0]

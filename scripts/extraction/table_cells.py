@@ -12,8 +12,9 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.\s*(?:of\b)?", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
+_UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\b|(?:in\s+)?(?:£|gbp)\b)", re.I)
 
 
 @dataclass(frozen=True)
@@ -47,22 +48,28 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> De
     return ((-1 if negative else 1) * Decimal(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
 
 
-def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str) -> float | None:
+def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, conflict_context: str = "") -> float | None:
     context = global_ctx + " " + unit_context
-    conflicting_units = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context)
+    conflicting_units = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
     if _NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context) or conflicting_units:
         return None
     return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
 
 
 def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
-    bboxes: list[list[tuple[float, ...] | None]] | None = None, unit_context: str = "", global_unit_context: str = "") -> list[TableCell]:
+    bboxes: list[list[tuple[float, ...] | None]] | None = None, unit_context: str = "", global_unit_context: str = "",
+    conflict_unit_context: str = "") -> list[TableCell]:
     if not rows or any(len(r) != len(rows[0]) for r in rows[1:]) or any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows[2:]):
         return []
     rows, boxes = list(rows), list(bboxes or [])
     headers = [" ".join(c.split()) for c in rows[0]]
+    section_label = ""
     if len(rows) > 1 and rows[1] and rows[1][0].strip() and _norm_text(rows[1][0]) != _norm_text(headers[0]) and not any(c.strip() for c in rows[1][1:]):
-        global_unit_context += " " + rows.pop(1)[0]
+        first_section_row = rows.pop(1)[0]
+        if _UNIT_ROW_RE.search(first_section_row):
+            global_unit_context += " " + first_section_row
+        else:
+            section_label = " ".join(first_section_row.split())
         if boxes and len(boxes) > 1:
             boxes.pop(1)
     elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
@@ -72,10 +79,11 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
         first = " ".join(row[0].split()) if row else ""
         if not first:
             return []
+        row_label = f"{section_label} / {first}" if section_label else first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, first, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context)))
+            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context)))
     return cells
 
 
@@ -93,12 +101,13 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
         for idx, page in enumerate(pdf.pages):
             if target is not None and (idx + 1) not in target:
                 continue
+            page_context = page.extract_text() or ""
             for t_idx, tbl in enumerate(page.find_tables()):
                 rows = [[str(c or "") for c in r] for r in (tbl.extract() or [])]
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
                 if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
                     continue
-                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes))
+                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes, conflict_unit_context=page_context))
     return out
 
 
@@ -117,6 +126,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
 
     soup = BeautifulSoup(html_text, "html.parser")
     tables = soup.find_all("table")
+    nested_table_ids = {id(inner) for outer in tables for inner in outer.find_all("table")}
+    tables = [tbl for tbl in tables if id(tbl) not in nested_table_ids and tbl.find("table") is None]
     allow_adjacent_context = page_number == "all"
     if page_number != "all":
         anchor = str(page_number).strip()
@@ -152,12 +163,12 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 allow_adjacent_context = True
             if not selected_tables:
                 return []
-            tables = selected_tables
+            tables = [tbl for tbl in selected_tables if id(tbl) not in nested_table_ids and tbl.find("table") is None]
+            if not tables:
+                return []
 
     out: list[TableCell] = []
     for t_idx, tbl in enumerate(tables):
-        if tbl.find("table") is not None:
-            continue
         trs, header_rows, title_ctx = tbl.find_all("tr"), 0, tbl.caption.get_text(" ", strip=True) if tbl.caption else ""
         rows: list[list[str]] = []
         for idx, tr in enumerate(trs):
