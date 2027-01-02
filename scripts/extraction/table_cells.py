@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|share|employees?|jobs?|fte|date|id|ref)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
@@ -166,7 +166,7 @@ def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | 
     if ft == "pdf":
         return extract_pdf_table_cells(file_path, pages=pages)
     if ft == "docx":
-        return extract_docx_table_cells(file_path) if pages is None else []
+        return []  # DOCX tables have no reliable rendered page placement, so fail closed.
     if ft == "html":
         return extract_html_table_cells(file_path.read_text(encoding="utf-8", errors="replace"))
     return []
