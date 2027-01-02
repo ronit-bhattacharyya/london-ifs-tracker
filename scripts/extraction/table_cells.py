@@ -179,7 +179,3 @@ def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | 
     if ft == "html":
         return extract_html_table_cells(file_path.read_text(encoding="utf-8", errors="replace"))
     return []
-
-
-def cell_provenance_dict(cell: TableCell) -> dict[str, Any]:
-    return {"page_number": cell.page_number, "table_id": cell.table_id, "row_label": cell.row_label, "col_header": cell.col_header, "raw_cell_text": cell.raw_cell_text, "unit_scale": cell.unit_scale}

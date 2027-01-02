@@ -63,10 +63,7 @@ def _money(
         "table_ref": table_ref,
         "verbatim_row_label": label if amount is not None else None,
     }
-    if amount is None:
-        cit["source_url"] = ""
-    else:
-        cit.update(table_id="table1", col_header="Amount", raw_cell_text=f"£{amount:,.2f}")
+    cit.update({"source_url": ""} if amount is None else {"table_id": "table1", "col_header": "Amount", "raw_cell_text": f"£{amount:,.2f}"})
     obj: dict[str, Any] = {
         "amount_gbp": amount,
         "reporting_basis": basis if amount is not None else "not_reported",
@@ -116,9 +113,7 @@ def _valid_base_record() -> dict[str, Any]:
             "mayoral_cil_excluded_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
-                "table_id": "table1",
-                "col_header": "Amount",
-                "raw_cell_text": "£700,000.00",
+                **{"table_id": "table1", "col_header": "Amount", "raw_cell_text": "£700,000.00"},
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Mayoral CIL excluded £700,000.00",
             },
@@ -126,9 +121,7 @@ def _valid_base_record() -> dict[str, Any]:
             "total_unspent_borough_cil_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
-                "table_id": "table1",
-                "col_header": "Amount",
-                "raw_cell_text": "£1,250,000.00",
+                **{"table_id": "table1", "col_header": "Amount", "raw_cell_text": "£1,250,000.00"},
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Total unspent Borough CIL £1,250,000.00",
             },
@@ -445,8 +438,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
     missing = copy.deepcopy(rec)
-    for key in ("table_id", "col_header", "raw_cell_text"):
-        missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].pop(key)
+    missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
     ok_missing, errs_missing, _ = validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert not ok_missing and any("non-derived amount requires" in error for error in errs_missing)
 
