@@ -77,6 +77,24 @@ def test_staging_database_name_avoids_existing_database_entries(
     assert daily_sync._staging_database_name(tmp_path) != "lcc_search.staging.db"
 
 
+def test_staging_database_name_requires_an_existing_real_directory(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="already exist as a real directory"):
+        daily_sync._staging_database_name(tmp_path / "missing")
+
+    not_a_directory = tmp_path / "regular-file"
+    not_a_directory.write_text("not a stage directory", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be a real directory"):
+        daily_sync._staging_database_name(not_a_directory)
+
+    symlink = tmp_path / "directory-link"
+    try:
+        symlink.symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating directory symlinks is unavailable")
+    with pytest.raises(ValueError, match="must be a real directory"):
+        daily_sync._staging_database_name(symlink)
+
+
 def test_h5_1_check_remote_headers_preserves_sha256_and_local_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

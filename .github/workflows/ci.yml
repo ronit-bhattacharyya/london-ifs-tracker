@@ -71,12 +71,15 @@ jobs:
 
       - name: Verify Linux descriptor publication edge cases
         if: runner.os == 'Linux'
-        run: >-
-          python -m pytest -q
-          tests/test_api.py::test_linux_descriptor_publication_environment_is_available
-          tests/test_api.py::test_staging_build_rejects_resolved_name_of_dangling_configured_symlink
-          tests/test_api.py::test_build_index_removes_linux_publication_if_staged_content_changes_after_link
-          tests/test_api.py::test_build_index_removes_linux_publication_if_verification_open_fails_after_link
+        run: |
+          python -c "from pathlib import Path; assert Path('/proc/self/fd').is_dir(), '/proc/self/fd is required for descriptor publication tests'"
+          python -m pytest -q \
+            tests/test_api.py::test_linux_descriptor_publication_environment_is_available \
+            tests/test_api.py::test_build_index_removes_linux_publication_if_staged_content_changes_after_link \
+            tests/test_api.py::test_build_index_removes_linux_publication_if_target_stat_fails_after_link \
+            tests/test_api.py::test_build_index_removes_linux_publication_if_target_identity_differs_after_link \
+            tests/test_api.py::test_build_index_fails_closed_if_linux_descriptor_link_fails_before_creation \
+            tests/test_api.py::test_linux_staged_index_publication_rejects_fifo_without_blocking
 
       - name: Run offline fixture retrieval regression gate
         run: |

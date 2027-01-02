@@ -476,7 +476,7 @@ def test_linux_descriptor_publication_environment_is_available() -> None:
     assert Path("/proc/self/fd").is_dir()
 
 
-def test_build_index_removes_linux_publication_if_verification_open_fails_after_link(
+def test_build_index_removes_linux_publication_if_target_stat_fails_after_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if not Path("/proc/self/fd").is_dir():
@@ -490,7 +490,7 @@ def test_build_index_removes_linux_publication_if_verification_open_fails_after_
         return {}
 
     real_link = os.link
-    real_open = os.open
+    real_stat = os.stat
     link_created = False
 
     def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
@@ -498,19 +498,107 @@ def test_build_index_removes_linux_publication_if_verification_open_fails_after_
         real_link(source, destination, **kwargs)
         link_created = True
 
-    def fail_verification_open(path: str | os.PathLike[str], flags: int, **kwargs: object) -> int:
+    def fail_target_stat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
         if link_created and path == target.name and kwargs.get("dir_fd") is not None:
-            raise FileNotFoundError("published entry verification failed")
-        return real_open(path, flags, **kwargs)
+            raise FileNotFoundError("published entry inspection failed")
+        return real_stat(path, *args, **kwargs)
 
     monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
     monkeypatch.setattr(retrieval_engine.os, "link", create_link)
-    monkeypatch.setattr(retrieval_engine.os, "open", fail_verification_open)
-    with pytest.raises(FileNotFoundError, match="published entry verification failed"):
+    monkeypatch.setattr(retrieval_engine.os, "stat", fail_target_stat)
+    with pytest.raises(FileNotFoundError, match="published entry inspection failed"):
         retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
 
     assert link_created
     assert not target.exists()
+
+
+def test_build_index_removes_linux_publication_if_target_identity_differs_after_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "mismatched-target.db"
+    target.parent.mkdir()
+    real_stat = os.stat
+    real_link = os.link
+    link_created = False
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def create_link(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        nonlocal link_created
+        real_link(source, destination, **kwargs)
+        link_created = True
+
+    def report_different_target_inode(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> os.stat_result:
+        current = real_stat(path, *args, **kwargs)
+        if link_created and path == target.name and kwargs.get("dir_fd") is not None:
+            fields = list(current)
+            fields[1] += 1
+            return os.stat_result(fields)
+        return current
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", create_link)
+    monkeypatch.setattr(retrieval_engine.os, "stat", report_different_target_inode)
+    with pytest.raises(RuntimeError, match="does not match the opened staged file"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert link_created
+    assert not target.exists()
+
+
+def test_build_index_fails_closed_if_linux_descriptor_link_fails_before_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "missing-descriptor.db"
+    target.parent.mkdir()
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def fail_link(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError("descriptor path disappeared before link")
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", fail_link)
+    with pytest.raises(FileNotFoundError, match="descriptor path disappeared before link"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert not target.exists()
+
+
+def test_linux_staged_index_publication_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    if not hasattr(os, "mkfifo") or not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires a Linux FIFO and descriptor-based publication")
+    source_dir, destination_dir = tmp_path / "source", tmp_path / "destination"
+    source_dir.mkdir()
+    destination_dir.mkdir()
+    staged = source_dir / "not-a-database.db"
+    os.mkfifo(staged)
+    source_info, destination_info = source_dir.stat(), destination_dir.stat()
+    staged_info = staged.lstat()
+
+    with pytest.raises(ValueError, match="regular file"):
+        retrieval_engine._replace_staged_index(
+            staged,
+            destination_dir / "target.db",
+            staged_directory_identity=(source_info.st_dev, source_info.st_ino),
+            staged_file_identity=(staged_info.st_dev, staged_info.st_ino),
+            destination_directory_identity=(destination_info.st_dev, destination_info.st_ino),
+        )
+
+    assert list(destination_dir.iterdir()) == []
 
 
 def test_build_index_places_private_stage_on_destination_filesystem(

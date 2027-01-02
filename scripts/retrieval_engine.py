@@ -539,12 +539,16 @@ def _replace_staged_index(
         source_identity = os.fstat(source_directory)
         if (source_identity.st_dev, source_identity.st_ino) != staged_directory_identity:
             raise ValueError("Staged index directory changed before publication.")
-        source_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        source_flags = (
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
         source_file_descriptor = os.open(staged_path.name, source_flags, dir_fd=source_directory)
         try:
             source_file = os.fstat(source_file_descriptor)
             if (source_file.st_dev, source_file.st_ino) != staged_file_identity:
                 raise ValueError("Staged index file changed before publication.")
+            if not stat.S_ISREG(source_file.st_mode):
+                raise ValueError("Staged index file must be a regular file.")
             target_directory = os.open(target_path.parent, directory_flags)
             try:
                 destination_identity = os.fstat(target_directory)
@@ -566,57 +570,34 @@ def _replace_staged_index(
                 source_digest = _sha256_file_descriptor(source_file_descriptor)
                 os.link(descriptor_dir / str(source_file_descriptor), target_path.name,
                         dst_dir_fd=target_directory, follow_symlinks=True)
-                published_descriptor: int | None = None
                 try:
-                    verification_flags = (
-                        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+                    # The no-replace link targets the already-open regular file.
+                    # Re-read that pinned inode after link to detect same-inode writes.
+                    published_digest = _sha256_file_descriptor(source_file_descriptor)
+                    if published_digest != source_digest:
+                        raise RuntimeError(
+                            "Staged index content changed during publication; refusing the published entry."
+                        )
+                    published_file = os.stat(
+                        target_path.name, dir_fd=target_directory, follow_symlinks=False
                     )
-                    published_descriptor = os.open(
-                        target_path.name, verification_flags, dir_fd=target_directory
-                    )
-                    published_file = os.fstat(published_descriptor)
                     if ((published_file.st_dev, published_file.st_ino)
                             != (source_file.st_dev, source_file.st_ino)):
                         raise RuntimeError(
                             "Published index entry does not match the opened staged file."
                         )
-                    published_digest = _sha256_file_descriptor(published_descriptor)
-                    if published_digest != source_digest:
-                        raise RuntimeError(
-                            "Staged index content changed during publication; refusing the published entry."
-                        )
                 except BaseException:
+                    # os.link returned successfully, so this pinned directory entry
+                    # was created here. Supported publishers own the staging workspace.
                     try:
-                        current = os.stat(
-                            target_path.name, dir_fd=target_directory, follow_symlinks=False
-                        )
+                        os.unlink(target_path.name, dir_fd=target_directory)
                     except FileNotFoundError:
                         pass
-                    except OSError:
-                        # A successful no-replace link created this name. Supported
-                        # publishers hold the private destination workspace exclusively.
-                        try:
-                            os.unlink(target_path.name, dir_fd=target_directory)
-                        except FileNotFoundError:
-                            pass
-                        except OSError as cleanup_error:
-                            raise RuntimeError(
-                                "Could not remove the staged entry after publication verification failed."
-                            ) from cleanup_error
-                    else:
-                        if (current.st_dev, current.st_ino) == (source_file.st_dev, source_file.st_ino):
-                            try:
-                                os.unlink(target_path.name, dir_fd=target_directory)
-                            except FileNotFoundError:
-                                pass
-                            except OSError as cleanup_error:
-                                raise RuntimeError(
-                                    "Could not remove the staged entry after publication verification failed."
-                                ) from cleanup_error
+                    except OSError as cleanup_error:
+                        raise RuntimeError(
+                            "Could not remove the staged entry after publication verification failed."
+                        ) from cleanup_error
                     raise
-                finally:
-                    if published_descriptor is not None:
-                        os.close(published_descriptor)
             finally:
                 os.close(target_directory)
         finally:
@@ -626,10 +607,22 @@ def _replace_staged_index(
 
 
 def _sha256_file_descriptor(file_descriptor: int) -> str:
+    info = os.fstat(file_descriptor)
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("Staged index descriptor must refer to a regular file.")
+    remaining = info.st_size
+    if remaining < 0:
+        raise ValueError("Staged index file size must be non-negative.")
     digest = hashlib.sha256()
     os.lseek(file_descriptor, 0, os.SEEK_SET)
-    while chunk := os.read(file_descriptor, 1024 * 1024):
+    while remaining:
+        chunk = os.read(file_descriptor, min(1024 * 1024, remaining))
+        if not chunk:
+            raise RuntimeError("Staged index file shortened during content verification.")
         digest.update(chunk)
+        remaining -= len(chunk)
+    if os.read(file_descriptor, 1):
+        raise RuntimeError("Staged index file grew during content verification.")
     return digest.hexdigest()
 
 

@@ -199,6 +199,12 @@ def test_promotion_lock_covers_configured_database_through_directory_symlink(tmp
         with pytest.raises(RuntimeError, match="active promotion_lock"):
             publication._require_promotion_lock(tmp_path / "unlocked")
 
+    assert not (other_data / ".lcc-promotion.lock").exists()
+    assert not (canonical / ".lcc-promotion.lock").exists()
+    assert not (configured / ".lcc-promotion.lock").exists()
+    with pytest.raises(RuntimeError, match="active promotion_lock"):
+        publication._require_promotion_lock(canonical)
+
 
 def test_child_cannot_impersonate_an_active_promotion_lock(tmp_path):
     code = (
