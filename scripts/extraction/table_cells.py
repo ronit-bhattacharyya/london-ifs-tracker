@@ -63,6 +63,8 @@ class TableCell:
     bbox: tuple[float, ...] | None = None
     unit_scale: float | None = 1.0
     table_context: str = ""
+    stream_context: str | None = None
+    ambient_context: str = ""
 
 
 def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow_any_decimal: bool = False) -> Decimal | None:
@@ -101,7 +103,8 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, 
 
 def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
     bboxes: list[list[tuple[float, ...] | None]] | None = None, unit_context: str = "", global_unit_context: str = "",
-    conflict_unit_context: str = "", table_context: str = "") -> list[TableCell]:
+    conflict_unit_context: str = "", table_context: str = "", stream_context: str | None = None,
+    ambient_context: str = "") -> list[TableCell]:
     if not rows or any(len(r) != len(rows[0]) for r in rows[1:]) or any(r and r[0].strip() and not any(c.strip() for c in r[1:]) for r in rows[2:]):
         return []
     rows, boxes = list(rows), list(bboxes or [])
@@ -118,6 +121,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
     elif len(rows) > 1 and not any(parse_cell_amount(c) is not None or parse_cell_amount(c, decimal_places=3) is not None or _DASH_MINUS_RE.sub("-", c).strip().casefold() in {"-", "n/a", "na", "none", "not reported"} for c in rows[1][1:]):
         return []
     table_context = " ".join(filter(None, (table_context, section_label)))
+    stream_context = " ".join(filter(None, (stream_context if stream_context is not None else table_context, section_label)))
     cells: list[TableCell] = []
     for r_idx, row in enumerate(rows[1:], start=1):
         first = " ".join(row[0].split()) if row else ""
@@ -128,7 +132,11 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             cell_context = table_context
             row_label = first
             box = boxes[r_idx][c_idx] if boxes and r_idx < len(boxes) and c_idx < len(boxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box, _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label), cell_context))
+            cells.append(TableCell(
+                page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box,
+                _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label),
+                cell_context, stream_context, ambient_context,
+            ))
     return cells
 
 
@@ -277,6 +285,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 break
             rows.append([c.get_text(" ", strip=True) for c in cols])
         context_parts: list[str] = []
+        heading_parts: list[str] = []
+        paragraph_parts: list[str] = []
         context_node: Tag = tbl
         depth = 0
         heading_level: int | None = None
@@ -285,6 +295,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         def add_context_element(
             element: Tag,
             context: list[str],
+            headings: list[str],
+            paragraphs: list[str],
             current_heading_level: int | None,
             paragraph_count: int,
         ) -> tuple[bool, int | None, int]:
@@ -292,10 +304,14 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 element_heading_level = int(element.name[1])
                 if current_heading_level is not None and element_heading_level >= current_heading_level:
                     return False, current_heading_level, paragraph_count
-                context.append(element.get_text(" ", strip=True))
+                heading = element.get_text(" ", strip=True)
+                context.append(heading)
+                headings.append(heading)
                 return True, element_heading_level, paragraph_count
             if element.name == "p" and paragraph_count < 4:
-                context.append(element.get_text(" ", strip=True))
+                paragraph = element.get_text(" ", strip=True)
+                context.append(paragraph)
+                paragraphs.append(paragraph)
                 paragraph_count += 1
             return True, current_heading_level, paragraph_count
 
@@ -315,7 +331,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                 break
             if prev.name in {"p", "h1", "h2", "h3", "h4", "h5", "h6"}:
                 keep_context, heading_level, paragraph_context_count = add_context_element(
-                    prev, context_parts, heading_level, paragraph_context_count,
+                    prev, context_parts, heading_parts, paragraph_parts, heading_level, paragraph_context_count,
                 )
                 if not keep_context:
                     break
@@ -326,7 +342,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
                     if element.find_parent("table") is not None:
                         continue
                     keep_context, heading_level, paragraph_context_count = add_context_element(
-                        element, context_parts, heading_level, paragraph_context_count,
+                        element, context_parts, heading_parts, paragraph_parts, heading_level, paragraph_context_count,
                     )
                     if not keep_context:
                         stop_at_heading_boundary = True
@@ -340,7 +356,14 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         unit_context = adjacent_context if allow_adjacent_context else ""
         conflict_context = adjacent_context if not allow_adjacent_context else ""
         table_context = " ".join(filter(None, (title_ctx, adjacent_context)))
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx, conflict_unit_context=conflict_context, table_context=table_context))
+        stream_context = " ".join(filter(None, (title_ctx, " ".join(reversed(heading_parts)))))
+        ambient_context = " ".join(reversed(paragraph_parts))
+        out.extend(_grid_to_cells(
+            rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"),
+            unit_context=unit_context, global_unit_context=title_ctx,
+            conflict_unit_context=conflict_context, table_context=table_context,
+            stream_context=stream_context, ambient_context=ambient_context,
+        ))
     return out
 
 
@@ -352,6 +375,7 @@ def _column_semantic_conflict(
     col_header: str, *, status: str | None, source_table_type: str | None, reporting_basis: str | None,
     table_context: str = "", row_label: str = "", expected_funding_stream: str | None = None,
     expected_reporting_year: str | None = None, expected_measure: str | None = None,
+    stream_context: str = "", ambient_context: str = "",
 ) -> str:
     semantic_context = f"{col_header} {table_context} {row_label}"
     spent = bool(_POT_SPEND_HDR_RE.search(semantic_context))
@@ -395,15 +419,15 @@ def _column_semantic_conflict(
         r"neighbourhood\s+cil|ncil|s\s*278|tfl(?:\s+(?:cil|levy))?)\b", col_header, re.I,
     ))
     table_markers = (
-        bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", table_context, re.I)),
-        bool(re.search(r"\bs\s*106\b", table_context, re.I)),
-        bool(re.search(r"\bborough\s+cil\b", table_context, re.I)),
-        bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", table_context, re.I)),
-        bool(re.search(r"\bs\s*278\b", table_context, re.I)),
-        bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", table_context, re.I)),
+        bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", stream_context, re.I)),
+        bool(re.search(r"\bs\s*106\b", stream_context, re.I)),
+        bool(re.search(r"\bborough\s+cil\b", stream_context, re.I)),
+        bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", stream_context, re.I)),
+        bool(re.search(r"\bs\s*278\b", stream_context, re.I)),
+        bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", stream_context, re.I)),
     )
     table_marker_count = sum(table_markers)
-    qualifier_context = f"{col_header} {table_context}" if not header_has_source or table_marker_count == 1 else col_header
+    qualifier_context = f"{col_header} {stream_context}" if not header_has_source or table_marker_count == 1 else col_header
     row_qualifier_context = f"{qualifier_context} {row_label}"
     has_mayoral = bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", row_qualifier_context, re.I))
     has_s106 = bool(re.search(r"\bs\s*106\b", row_qualifier_context, re.I))
@@ -421,13 +445,37 @@ def _column_semantic_conflict(
         or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106))
         or (stream_key == "mayoral cil" and (not has_mayoral or has_borough_cil or has_ncil or has_s106 or has_s278))
     )
+    ambient_stream_markers = (
+        bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", ambient_context, re.I)),
+        bool(re.search(r"\bs\s*106\b", ambient_context, re.I)),
+        bool(re.search(r"\bborough\s+cil\b", ambient_context, re.I)),
+        bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", ambient_context, re.I)),
+        bool(re.search(r"\bs\s*278\b", ambient_context, re.I)),
+        bool(re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", ambient_context, re.I)),
+    )
+    expected_stream_marker = {
+        "mayoral cil": has_mayoral,
+        "s106": has_s106,
+        "borough cil": has_borough_cil,
+        "neighbourhood cil": has_ncil,
+        "s278": has_s278,
+    }.get(stream_key)
+    ambient_context_conflict = bool(stream_key and any(ambient_stream_markers)) and (
+        expected_stream_marker is None
+        or not expected_stream_marker
+        or any(marker and not expected for marker, expected in zip(ambient_stream_markers, (
+            stream_key == "mayoral cil", stream_key == "s106", stream_key == "borough cil",
+            stream_key == "neighbourhood cil", stream_key == "s278", stream_key == "tfl",
+        ), strict=True))
+    )
+    stream_conflict = stream_conflict or ambient_context_conflict
     conflict = conflict or stream_conflict
     if expected_measure:
         expected_measure_pattern = _EXPECTED_MEASURE_RE.get(expected_measure)
         if expected_measure_pattern is None:
             conflict = True
         else:
-            measure_context = f"{col_header} {table_context} {row_label}"
+            measure_context = f"{col_header} {stream_context} {row_label}"
             header_has_expected_measure = bool(expected_measure_pattern.search(col_header))
             header_has_other_measure = any(
                 key != expected_measure and pattern.search(col_header)
@@ -490,6 +538,8 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
         table_context=cell.table_context, row_label=cell.row_label,
         expected_funding_stream=expected_funding_stream, expected_reporting_year=expected_reporting_year,
         expected_measure=expected_measure,
+        stream_context=cell.stream_context if cell.stream_context is not None else cell.table_context,
+        ambient_context=cell.ambient_context,
     ):
         return False, cell, conflict
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):

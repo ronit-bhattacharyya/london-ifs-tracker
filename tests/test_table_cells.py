@@ -283,6 +283,24 @@ def test_table_units_and_layouts_fail_closed() -> None:
         250, "Cycleway", ncil_context, col_header="Amount (£)", table_id="ncil_context",
         expected_funding_stream="Borough_CIL",
     )[0]
+    paragraph_only_stream = table_cells.extract_html_table_cells(
+        "<section id='paragraph-stream'><p>Mayoral CIL receipts</p><table id='paragraph-stream-table'>"
+        "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "paragraph-stream",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", paragraph_only_stream, col_header="Amount (£)", table_id="paragraph-stream-table",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    paragraph_only_measure = table_cells.extract_html_table_cells(
+        "<section id='paragraph-measure'><p>Expenditure summary</p><table id='paragraph-measure-table'>"
+        "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "paragraph-measure",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", paragraph_only_measure, col_header="Amount (£)", table_id="paragraph-measure-table",
+        expected_measure="expenditure",
+    )[0]
     demand_measure = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Demand notices issued", "250"]], "all", "demand_measure"
     )
@@ -479,6 +497,10 @@ def test_table_units_and_layouts_fail_closed() -> None:
         "h4-context",
     )
     assert h4_context[1].row_label == "Cycleway"
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", h4_context, col_header="Amount (£)", table_id="h4-table",
+        expected_funding_stream="Borough_CIL",
+    )[0]
     nested_headings = table_cells.extract_html_table_cells(
         "<section id='nested-headings'><h2>Mayoral CIL</h2><h3>Receipts</h3>"
         "<table id='nested-heading-table'><tr><th>Project</th><th>Amount (£)</th></tr>"
@@ -555,6 +577,11 @@ def test_table_units_and_layouts_fail_closed() -> None:
         global_unit_context="Financial statistics (£ where applicable)",
     )
     assert percentage_row[1].unit_scale is None
+    percent_only_row = table_cells._grid_to_cells(
+        [["Row", "Value"], ["Administration (%)", "5"]], "all", "percent_only_row",
+        global_unit_context="Financial statistics (£ where applicable)",
+    )
+    assert percent_only_row[1].unit_scale is None
     count_row = table_cells._grid_to_cells(
         [["Project", "Value (£)"], ["Projects completed", "3"]], "all", "count_row"
     )

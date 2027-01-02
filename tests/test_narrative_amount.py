@@ -116,7 +116,20 @@ def test_strict_raw_audit_checks_the_quoted_sentence(tmp_path: Path, sentence: s
         for error in errors
     )
     assert missing_amount is not passes
-    if passes:
-        assert not any(
-            "cil.para_1l_i_retained_in_year_strategic" in error for error in errors
-        ), errors
+
+
+def test_strict_raw_audit_accepts_exact_prose_only_strategic_remainder(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    document = raw / "E09000099" / "ifs.html"
+    document.parent.mkdir(parents=True)
+    content = f"<html><body>{LABEL}.</body></html>".encode()
+    document.write_bytes(content)
+    record = _rec()
+    record["source_documents"][0]["sha256"] = hashlib.sha256(content).hexdigest()
+    field = record["cil_schedule_2_para_1"]["para_1l_i_retained_in_year_strategic"]
+    field["amount_gbp"] = 49_202.78
+    field["citation"]["verbatim_row_label"] = LABEL
+    _, errors, _ = validate_record(
+        record, raw_dir=raw, manifest={"E09000099": record["source_documents"][0]}, audit_strict=True
+    )
+    assert not any("cil.para_1l_i_retained_in_year_strategic" in error for error in errors), errors
