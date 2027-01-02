@@ -621,7 +621,7 @@ def test_build_index_preserves_verification_error_if_private_link_cleanup_fails(
         return real_stat(path, *args, **kwargs)
 
     def fail_temporary_unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
-        if kwargs.get("dir_fd") is not None:
+        if kwargs.get("dir_fd") is not None and str(path).startswith(".lcc-publish-"):
             raise PermissionError("private cleanup denied")
         real_unlink(path, *args, **kwargs)
 
