@@ -22,7 +22,8 @@ from scripts.extract_and_validate import validate_record as _validate_record
 from scripts.publication_provenance import is_verified_main_ifs_source
 
 
-def validate_record(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+def validate_record_without_source_audit(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+    """Isolate schema/business-rule tests from source audit setup explicitly."""
     kwargs.setdefault("require_raw_dir", False)
     return _validate_record(*args, **kwargs)
 
@@ -197,17 +198,17 @@ def null_or_str(val: str | None) -> str | None:
 
 def test_published_without_known_date_is_valid_but_cannot_assert_a_date() -> None:
     rec = _unknown_date_record()
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok, errors
 
     rec["publication_date"] = "2026-12-29"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("publication_date" in error for error in errors)
 
     rec["publication_date"] = None
     rec["source_documents"] = []
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("source_documents" in error for error in errors)
 
@@ -220,7 +221,7 @@ def test_published_without_known_date_is_valid_but_cannot_assert_a_date() -> Non
 def test_unknown_publication_date_requires_recorded_provenance(field: str, value: str) -> None:
     rec = _unknown_date_record()
     rec["source_documents"][0][field] = value
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("source_documents" in error for error in errors)
 
@@ -228,29 +229,29 @@ def test_unknown_publication_date_requires_recorded_provenance(field: str, value
 def test_timed_publication_status_requires_date_and_matches_deadline() -> None:
     rec = _valid_base_record()
     rec["publication_date"] = None
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("published_on_time requires an ISO publication_date" in error for error in errors)
 
     rec["publication_date"] = "2027-01-01"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("requires compliance_status published_late" in error for error in errors)
 
     rec["compliance_status"] = "published_late"
     rec["publication_date"] = "2026-12-31"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("requires compliance_status published_on_time" in error for error in errors)
 
     rec["compliance_status"] = "published_on_time"
     rec["publication_date"] = "2026-03-31"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("before the end of reporting year" in error for error in errors)
 
     rec["publication_date"] = "2026-04-01"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok, errors
 
 
@@ -307,7 +308,7 @@ def test_all_published_statuses_require_present_hash_matched_source_bytes(
     source_path = publication_raw_dir / "E09000033" / "ifs_2025_26.html"
     source_path.unlink()
 
-    ok, errors, _ = validate_record(record, SCHEMA, audit_strict=True, raw_dir=publication_raw_dir)
+    ok, errors, _ = _validate_record(record, SCHEMA, audit_strict=True, raw_dir=publication_raw_dir)
 
     assert not ok
     assert any("local source bytes" in error for error in errors)
@@ -319,14 +320,14 @@ def test_clean_record_and_story_h2_schema_extensions() -> None:
     rec["cil_schedule_2_para_1"]["para_1l_ii_retained_prior_strategic"]["derivation_note"] = (
         "£1,000,000 cumulative - £600,000 in-year = £400,000 prior-only"
     )
-    ok, errs, warns = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, warns = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is True, errs
     assert warns == []
 
     # Invalid source_table_type enum value must be rejected by JSON Schema
     bad = copy.deepcopy(rec)
     bad["transport_and_active_travel_pots"][0]["source_table_type"] = "made_up_table_type"
-    ok_bad, errs_bad, _ = validate_record(bad, SCHEMA, audit_strict=True)
+    ok_bad, errs_bad, _ = validate_record_without_source_audit(bad, SCHEMA, audit_strict=True)
     assert ok_bad is False
     assert any("Schema error" in e for e in errs_bad)
 
@@ -340,12 +341,12 @@ def test_h1_1_catches_issue_34_mcil_4pct_admin_coincidence_and_reg61_cap() -> No
     rec["cil_schedule_2_para_1"]["para_1g_iii_admin_expenses"]["excludes_mayoral_cil"] = True
 
     # MCIL contamination and a statutory admin cap breach must fail the normal CI gate.
-    ok_default, errs_default, warns_default = validate_record(rec, SCHEMA, audit_strict=False)
+    ok_default, errs_default, warns_default = validate_record_without_source_audit(rec, SCHEMA, audit_strict=False)
     assert ok_default is False
     assert any("5% BCIL + 4% MCIL" in e for e in errs_default)
     assert any("exceeds Reg 61 5% cap" in e for e in errs_default)
 
-    ok_strict, errs_strict, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok_strict, errs_strict, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok_strict is False
     assert any("5% BCIL + 4% MCIL" in e for e in errs_strict)
 
@@ -353,7 +354,7 @@ def test_h1_1_catches_issue_34_mcil_4pct_admin_coincidence_and_reg61_cap() -> No
 def test_h1_2_strict_requires_field_level_citations_for_headline_amounts() -> None:
     rec = _valid_base_record()
     rec["cil_schedule_2_para_1"].pop("total_unspent_borough_cil_gbp_citation")
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("total_unspent_borough_cil_gbp" in error and "field-level citation" in error for error in errors)
 
@@ -421,13 +422,13 @@ def test_audit_strict_requires_raw_dir_for_source_cell_verification(monkeypatch:
 def test_h1_1_statutory_invariants(mutator: Any, expected_substring: str) -> None:
     rec = _valid_base_record()
     mutator(rec)
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any(expected_substring in e for e in errs), errs
 
 
-def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_breaks(tmp_path: Path) -> None:
-    """#35 / #130: --raw-dir verifies SHA-256, verbatim amount presence, editorial brackets & DOCX <w:tbl> breaks."""
+def test_raw_dir_rejects_amounts_missing_from_fixed_source_and_docx_table_breaks(tmp_path: Path) -> None:
+    """A fixed HTML source checks exact cells, SHA-256, editorial brackets, and DOCX page breaks."""
     raw_dir = tmp_path / "raw"
     lpa_raw = raw_dir / "E09000033"
     lpa_raw.mkdir(parents=True, exist_ok=True)
@@ -439,8 +440,27 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
                 if isinstance(citation, dict) and citation.get("page_number") is not None:
                     citation["page_number"] = "table1"
     rec["transport_and_active_travel_pots"][0]["citation"]["page_number"] = "table4"
-    rows = [(v["citation"]["verbatim_row_label"], v["citation"]["raw_cell_text"]) for sec in ("cil_schedule_2_para_1", "s106_schedule_2_para_3") for v in rec[sec].values() if isinstance(v, dict) and v.get("amount_gbp") is not None]
-    rows += [(rec["cil_schedule_2_para_1"][key + "_citation"]["verbatim_row_label"], rec["cil_schedule_2_para_1"][key + "_citation"]["raw_cell_text"]) for key in ("mayoral_cil_excluded_gbp", "total_unspent_borough_cil_gbp")]
+    # Keep source bytes independent from the record so altered claims cannot rewrite the fixture.
+    rows = [
+        ("Demand notices", "£1,200,000.00"),
+        ("Total CIL receipts", "£1,000,000.00"),
+        ("Prior unallocated CIL", "£200,000.00"),
+        ("Total CIL expenditure", "£300,000.00"),
+        ("CIL receipts, whenever collected, allocated but not spent during the reported year", "£500,000.00"),
+        ("Admin expenses (5%)", "£50,000.00"),
+        ("Retained strategic in-year", "£600,000.00"),
+        ("Retained strategic prior years", "£400,000.00"),
+        ("Retained NCIL in-year", "£150,000.00"),
+        ("Retained NCIL prior years", "£100,000.00"),
+        ("Mayoral CIL excluded £700,000.00", "£700,000.00"),
+        ("Total unspent Borough CIL £1,250,000.00", "£1,250,000.00"),
+        ("Secured S106", "£2,000,000.00"),
+        ("Received S106", "£900,000.00"),
+        ("Prior unallocated S106", "£500,000.00"),
+        ("Total allocated unspent at year-end", "£1,500,000.00"),
+        ("Spent S106", "£400,000.00"),
+        ("Total retained S106", "£2,000,000.00"),
+    ]
     table = "<table id='table1'><tr><th>Row</th><th>Amount</th></tr>" + "".join(f"<tr><td>{label}</td><td>{amount}</td></tr>" for label, amount in rows) + "</table>"
     html_content = "<html><body>" + table + "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table></body></html>"
     html_file = lpa_raw / "ifs_2025_26.html"
@@ -479,7 +499,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
         }
     }
 
-    ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_clean, errs_clean, _ = _validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
     wrong_measure = copy.deepcopy(rec)
     demand_notices = wrong_measure["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]
@@ -487,7 +507,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     demand_notices["citation"].update(
         verbatim_row_label="Total CIL expenditure", raw_cell_text="£300,000.00"
     )
-    ok_measure, measure_errors, _ = validate_record(
+    ok_measure, measure_errors, _ = _validate_record(
         wrong_measure, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
     )
     assert not ok_measure
@@ -506,23 +526,27 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     mayoral_headline["source_documents"][0]["sha256"] = mayoral_sha
     mayoral_manifest = copy.deepcopy(manifest)
     mayoral_manifest["E09000033"]["sha256"] = mayoral_sha
-    ok_mayoral, mayoral_errors, _ = validate_record(
+    ok_mayoral, mayoral_errors, _ = _validate_record(
         mayoral_headline, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=mayoral_manifest
     )
     assert ok_mayoral is False
     assert any("cil.para_1a_demand_notices_issued" in error and "expected_funding_stream='Borough_CIL'" in error for error in mayoral_errors), mayoral_errors
+    assert any(
+        "cil.total_unspent_borough_cil_gbp" in error and "expected_funding_stream='Borough_CIL'" in error
+        for error in mayoral_errors
+    ), mayoral_errors
     html_file.write_text(html_content, encoding="utf-8")
     wrong_status_column = copy.deepcopy(rec)
     wrong_status_pot = wrong_status_column["transport_and_active_travel_pots"][0]
     wrong_status_pot["status"] = "unallocated"
     wrong_status_pot["source_table_type"] = "remaining_balance"
     wrong_status_pot["citation"]["col_header"] = "Spent (£)"
-    ok_status, status_errors, _ = validate_record(
+    ok_status, status_errors, _ = _validate_record(
         wrong_status_column, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
     )
     assert ok_status is False
     assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors)
-    ok_status_non_strict, status_errors_non_strict, status_warnings_non_strict = validate_record(
+    ok_status_non_strict, status_errors_non_strict, status_warnings_non_strict = _validate_record(
         wrong_status_column, SCHEMA, raw_dir=raw_dir, manifest=manifest
     )
     assert ok_status_non_strict is False
@@ -530,19 +554,19 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     assert not any("column header 'Spent (£)' conflicts" in warning for warning in status_warnings_non_strict)
     missing = copy.deepcopy(rec)
     missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
-    assert any("non-derived amount requires" in error for error in validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])
+    assert any("non-derived amount requires" in error for error in _validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])
 
     # An unprinted/fabricated amount fails the exact cell check unless it has a valid derivation.
     fab = copy.deepcopy(rec)
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["amount_gbp"] = 3_670_085.96
-    ok_fab, errs_fab, _ = validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_fab, errs_fab, _ = _validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_fab is False
     assert any("cell mismatch" in e and "expected £3,670,085.96" in e for e in errs_fab)
 
     # A derived amount must not bypass raw verification with a note lacking arithmetic.
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = "Derived from Table 2 allocations minus spend"
-    ok_der, errs_der, _ = validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_der, errs_der, _ = _validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_der is False
     assert any("explicit, valid arithmetic formula" in e for e in errs_der)
 
@@ -552,7 +576,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
         "Printed components: £1,000,000.00 - £500,000.00 = £500,000.00"
     )
-    ok_formula, errs_formula, _ = validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_formula, errs_formula, _ = _validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_formula is True, errs_formula
 
     # 2. Editorial brackets [...] inside verbatim_row_label are rejected
@@ -560,13 +584,13 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     ed["s106_schedule_2_para_3"]["para_3i_total_retained_end_of_year"]["citation"]["verbatim_row_label"] = (
         "Total retained S106 [NOTE: printed £0.00]"
     )
-    ok_ed, errs_ed, _ = validate_record(ed, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_ed, errs_ed, _ = _validate_record(ed, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_ed is False
     assert any("editorial commentary" in e for e in errs_ed)
 
     # 3. SHA-256 mismatch against manifest.json is caught
     bad_manifest = {"E09000033": {"sha256": "f" * 64, "local_path": "raw/E09000033/ifs_2025_26.html"}}
-    ok_sha, errs_sha, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=bad_manifest)
+    ok_sha, errs_sha, _ = _validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=bad_manifest)
     assert ok_sha is False
     assert any("SHA-256 mismatch vs raw/manifest.json" in e for e in errs_sha)
 
@@ -575,7 +599,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     wrong_url["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["citation"]["source_url"] = (
         "https://example.gov.uk/other-document.pdf"
     )
-    ok_url, errs_url, _ = validate_record(wrong_url, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_url, errs_url, _ = _validate_record(wrong_url, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_url is False
     assert any("source_url does not match a verified source document" in error for error in errs_url)
 
@@ -583,7 +607,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     escaped = copy.deepcopy(rec)
     escaped["source_documents"][0]["local_path"] = str(tmp_path / "outside.html")
     Path(escaped["source_documents"][0]["local_path"]).write_text("outside", encoding="utf-8")
-    ok_escape, errs_escape, _ = validate_record(
+    ok_escape, errs_escape, _ = _validate_record(
         escaped, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
     )
     assert ok_escape is False
@@ -617,7 +641,7 @@ def test_h1_3_reporting_basis_vs_phrasing_linter() -> None:
         "Of this amount £1,500,000 was not spent during the reported year"
     )
     rec["s106_schedule_2_para_3"]["para_3i_total_retained_end_of_year"]["is_derived"] = True
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("[H1.3] s106.para_3e_allocated_not_spent" in e for e in errs)
     assert any("sums cumulative para_3c" in e for e in errs)
@@ -656,7 +680,7 @@ def test_h1_4_cross_pot_lifecycle_collision_and_source_table_type() -> None:
             },
         },
     ]
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("pavement pledge" in e and "both spendable" in e for e in errs), errs
     assert any("source_table_type='gross_allocation'" in e for e in errs), errs
