@@ -38,7 +38,7 @@
         "verbatim_row_label": "total amount of CIL receipts for the year 2025/26"
       },
       "is_derived": true,
-      "derivation_note": "\u00a39,323,510 + \u00a32,804,359 = \u00a312,127,869 (Borough CIL + NCIL; Mayoral CIL \u00a39,711,989 excluded)"
+      "derivation_note": "£9,323,510 + £2,804,359 = £12,127,869 (Borough CIL + NCIL; Mayoral CIL £9,711,989 excluded)"
     },
     "para_1c_prior_receipts_unallocated": {
       "amount_gbp": 57106400.0,
@@ -81,7 +81,7 @@
         "source_url": "https://www.towerhamlets.gov.uk/Documents/Planning-and-building-control/LLDC/2025-26-Infrastructure-Funding-Statement.docx",
         "page_number": 9,
         "table_ref": "Table 3.1 CIL Summary of Income and Expenditure 2025/2026",
-        "verbatim_row_label": "Borough \u2013 5%"
+        "verbatim_row_label": "Borough – 5%"
       }
     },
     "para_1l_i_retained_in_year_strategic": {
@@ -354,11 +354,13 @@
     "arithmetic_passed": false,
     "needs_human_review": true,
     "flags": [
-      "MCIL_STRIPPED_9711989: Table 3.1 (p.9) \u00a39,711,989 Mayoral CIL excluded; \u00a3388,480 4% MCIL admin fee noted separately.",
-      "ADMIN_CAP_EXCEEDED: Table 3.1 Borough 5% admin \u00a3656,483 is 5.41% of BCIL+NCIL (\u00a312,127,869; 5% cap \u00a3606,393) \u2014 check prior-year reserve or rounding.",
-      "TABLE_3_1_VS_3_3_MINOR_DIFF_100: Table 3.1 reports \u00a347,832,212 allocated vs Table 3.3 total \u00a347,832,312 (\u00a3100 typo).",
-      "NCIL_IN_YEAR_RETAINED_NOT_REPORTED: Table 3.4 reports \u00a32,804,359 received, not the amount retained at year-end.",
+      "MCIL_STRIPPED_9711989: Table 3.1 (p.9) £9,711,989 Mayoral CIL excluded; £388,480 4% MCIL admin fee noted separately.",
+      "ADMIN_CAP_EXCEEDED: Table 3.1 Borough 5% admin £656,483 is 5.41% of BCIL+NCIL (£12,127,869; 5% cap £606,393) — check prior-year reserve or rounding.",
+      "TABLE_3_1_VS_3_3_MINOR_DIFF_100: Table 3.1 reports £47,832,212 allocated vs Table 3.3 total £47,832,312 (£100 typo).",
+      "NCIL_IN_YEAR_RETAINED_NOT_REPORTED: Table 3.4 reports £2,804,359 received, not the amount retained at year-end.",
       "DOCX_APPROX_PAGINATION: OOXML pagination counted across tables and paragraphs; verify against Word PDF export."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

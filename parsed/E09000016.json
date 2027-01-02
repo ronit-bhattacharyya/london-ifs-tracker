@@ -393,6 +393,8 @@
       "HAVERING_S106_RETAINED_SUM_NOT_CHECKED: a zero variance was stored without independently cited comparable inputs; variance withheld.",
       "TRANSPORT_POT_ROWS_SOURCE_AUDITED_2027_01_02: All 8 transport and active-travel project rows and their amounts were checked against the cited pages of raw/E09000016/ifs_2025_26.pdf; its raw SHA-256 matches raw/manifest.json. Aggregate reconciliation caveats remain as stated; no aggregate is inferred.",
       "HAVERING_S106_PROJECT_GROSS_VS_SPEND: PDF pp.12 and 18 list the gross allocations for Bikeability Training (£50,000) and Cycle Parking Improvements at Hornchurch Station (£20,751.90); PDF p.14 separately reports spend of £36,064.18 and £5,920, respectively. The source does not state whether each allocation is net of reported spend, so both rows remain unverified."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

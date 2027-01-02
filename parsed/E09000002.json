@@ -328,6 +328,8 @@
       "CIL_CURRENT_YEAR_RETAINED_SCOPE_UNRESOLVED: Page 23 reports £832,782.42 as current-year CIL retained including allocated funds; page 24 describes the same amount as Strategic CIL available to allocate including previous-year retained CIL. The source does not establish a distinct current-year strategic retained amount, so para_1l_i is null/not_reported.",
       "NCIL_BIDDING_WINDOW_NOT_REPORTED: Section 4.4 p.21 says NCIL allocations generally occur every six months and p.34 describes activities funded in 2025; neither states a current open application or bidding period, so ncil_open_bidding_window is null.",
       "TOTAL_UNSPENT_BOROUGH_CIL_NOT_REPORTED: Complete Borough CIL unspent balance is not reported because Reg 59F unparished NCIL retained is omitted, current-year retained CIL scope is unresolved, and the scope of prior-year retained CIL is unresolved; retained components are not summed."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

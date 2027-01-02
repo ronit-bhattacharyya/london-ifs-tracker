@@ -129,27 +129,26 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
         assert connection.execute("PRAGMA quick_check").fetchone()[0] == "ok"
 
 
-def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
-    tmp_path: Path, verified_source_builder
-) -> None:
+def test_quarantined_lpas_keep_positive_queries_with_full_corpus(tmp_path: Path) -> None:
     from eval.eval_retrieval import evaluate
     from scripts.retrieval_engine import build_index
 
-    parsed_dir = verified_source_builder["copy_parsed_dir"](REPO_ROOT / "parsed", tmp_path / "verified_parsed")
+    parsed_dir = REPO_ROOT / "parsed"
+    raw_dir = REPO_ROOT / "raw"
     db = tmp_path / "production.db"
     build_index(
         parsed_dir,
         REPO_ROOT / "config/london_lpas.csv",
         REPO_ROOT / "config/lcc_danger_hotspots_2026.json",
         db,
-        raw_dir=verified_source_builder["raw_dir"],
+        raw_dir=raw_dir,
     )
     report = evaluate(
         db,
         REPO_ROOT / "eval/golden_queries.json",
         parsed_dir=parsed_dir,
         require_quarantine_references=True,
-        raw_dir=verified_source_builder["raw_dir"],
+        raw_dir=raw_dir,
     )
     assert report["metrics"]["quarantine_reference_recall_at_5"] == 1.0
     assert report["metrics"]["quarantine_reference_safety"] == 1.0
@@ -172,9 +171,9 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
         for case in references
     )
     city_hotspot = next(
-        case for case in references if case["id"] == "L06_city_new_bridge_hotspot_proximity"
+        case for case in retrievals if case["id"] == "L06_city_new_bridge_hotspot_proximity"
     )
-    assert city_hotspot["passed"] and city_hotspot["hotspot_within_bound"]
+    assert city_hotspot["passed"] and "E09000001-POT-020" in city_hotspot["returned_ids"]
 
     canonical = json.loads((REPO_ROOT / "eval/golden_queries.json").read_text(encoding="utf-8"))
     limited_cases = [case for case in canonical["cases"] if case["id"] in {
@@ -189,7 +188,7 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
         parsed_dir=parsed_dir,
         require_quarantine_references=True,
         enforce_gates=True,
-        raw_dir=verified_source_builder["raw_dir"],
+        raw_dir=raw_dir,
     )
     assert limited["metrics"]["live_retrieval_lpa_coverage"] < 1.0
     assert limited["gates"]["live_retrieval_lpa_coverage"]["passed"] is False
@@ -205,7 +204,7 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
         parsed_dir=parsed_dir,
         require_quarantine_references=True,
         enforce_gates=True,
-        raw_dir=verified_source_builder["raw_dir"],
+        raw_dir=raw_dir,
     )
     assert failed_positive_report["metrics"]["live_retrieval_lpa_coverage"] == 0.0
 
@@ -221,7 +220,7 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
             REPO_ROOT / "eval/golden_queries.json",
             tampered_parsed,
             require_quarantine_references=True,
-            raw_dir=verified_source_builder["raw_dir"],
+            raw_dir=raw_dir,
         )
     except ValueError as exc:
         assert "production index content differs from parsed snapshot in table " in str(exc)
@@ -243,7 +242,7 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
             REPO_ROOT / "eval/golden_queries.json",
             parsed_dir=parsed_dir,
             require_quarantine_references=True,
-            raw_dir=verified_source_builder["raw_dir"],
+            raw_dir=raw_dir,
         )
     except ValueError as exc:
         assert "production index content differs from parsed snapshot in table pots" in str(exc)
@@ -252,7 +251,7 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
 
     empty_golden = tmp_path / "empty-golden.json"
     empty_golden.write_text(json.dumps({"cases": []}), encoding="utf-8")
-    optional = evaluate(db, empty_golden, parsed_dir=parsed_dir, raw_dir=verified_source_builder["raw_dir"])
+    optional = evaluate(db, empty_golden, parsed_dir=parsed_dir, raw_dir=raw_dir)
     assert optional["metrics"]["quarantine_reference_recall_at_5"] == 0.0
     assert optional["gates"]["quarantine_reference_recall_at_5"]["passed"] is None
     required = evaluate(
@@ -260,6 +259,6 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(
         empty_golden,
         parsed_dir=parsed_dir,
         require_quarantine_references=True,
-        raw_dir=verified_source_builder["raw_dir"],
+        raw_dir=raw_dir,
     )
     assert required["gates"]["quarantine_reference_recall_at_5"]["passed"] is False

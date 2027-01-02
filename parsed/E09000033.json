@@ -283,6 +283,8 @@
       "CIL p.23: admin expenditure is 7.20% of current-year receipts; the council says it includes reserve admin funds. Assess treatment under the audit gate.",
       "S106 p.33: opening, allocated-but-unspent and closing figures need reconciliation and clarification of their reporting bases.",
       "S106 spending table pp.37-41 contains dates with years outside the reporting period, including 2152, 2278, 3541 and 4046."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

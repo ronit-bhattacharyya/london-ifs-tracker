@@ -726,6 +726,8 @@
       "CIL_1L_REPORTED_YEAR_COMPONENT_MISMATCH_444340_35: PDF p.12 prints £10,928,557.66 for 1(l)(i), while 1(l)(ii) £8,844,933.66 plus 1(l)(iv) £1,639,283.65 sum to £10,484,217.31. Source: https://www.cityoflondon.gov.uk/assets/Services-Environment/infrastructure-funding-statement-2025-26.pdf",
       "S106_3I_DATE_AND_BALANCE_UNRESOLVED: PDF p.25 labels £54,507,483.19 as retained at 31/05/2026, while the reported year ends 31/03/2026. Table 5 uses conflicting March and May balance dates. The year-end total is withheld pending clarification. Source: https://www.cityoflondon.gov.uk/assets/Services-Environment/infrastructure-funding-statement-2025-26.pdf",
       "S106_3E_BASIS_WITHHELD: source_url=https://www.cityoflondon.gov.uk/assets/Services-Environment/infrastructure-funding-statement-2025-26.pdf | page_number=23, 25 | table_ref=Tables 4 and 5 | verbatim_row_label='3(e)', 'Total'. Table 4 reports £54,507,483.19 against the statutory wording; Table 5 repeats that figure under an unspent allocation column dated 31/05/2026 despite its 31 March caption. The allocation period is unresolved, so the structured amount and basis are withheld."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

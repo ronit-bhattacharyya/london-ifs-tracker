@@ -382,6 +382,8 @@
       "HOUNSLOW_S106_3C_WITHHELD: source_url=https://www.hounslow.gov.uk/downloads/file/14817/infrastructure-funding-statement-2025-26 | page_number=22 | table_ref=Summary of 2025/26 S106 contributions | verbatim_row_label='amount of unallocated (retained) S106 funds as of 31/03/2026'. The year-end balance is not split by receipt year, so the prior-receipts-only field is null.",
       "HOUNSLOW_PRIORITY_CYCLE_LANES_GROSS_ALLOC_DROPPED: Removed gross £330,000 Priority Cycle Lanes allocation (p.13 row 4) as a separate allocated_unspent pot to avoid double-counting against £235,794 spent in 2025/26 (p.15 row 6); residual £94,206 is not confirmed as unspent by the Council (cohort unstated)",
       "HOUNSLOW_LOCAL_CIL_COHORT_WITHHELD: source_url=https://www.hounslow.gov.uk/downloads/file/14817/infrastructure-funding-statement-2025-26 | page_number=12 | table_ref=Local CIL available for allocation in next funding round | verbatim_row_label='Collected in 2025/26'. The source labels the unallocated total an estimate and does not independently establish the retained receipt cohort."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

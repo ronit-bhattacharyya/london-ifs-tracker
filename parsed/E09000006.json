@@ -470,6 +470,8 @@
       "TRAVEL_PLAN_NOT_CLASSIFIED_AS_CYCLING: Source https://www.bromley.gov.uk/downloads/file/3964/bromley-infrastructure-funding-statement-2025-26 | p.6 Table 6, row Travel Plan does not establish cycling eligibility; omitted from transport pots.",
       "BROMLEY_DOCX_PAGE_LOCATORS_VERIFIED: Raw DOCX SHA-256 b62f6c9caa854abd6c4a1be36f8794588a2db27cd1c1ff62840eaca921dca3fa; the 16 reconstructed page boundaries were checked against a 16-page Microsoft Word PDF export, including Chapter 3 split points at p.3 and p.11.",
       "BROMLEY_TRANSPORT_POTS_SOURCE_AUDITED_2027_01_02: All 12 transport pot names, statuses and exact amounts were verified against the SHA-256-matched raw DOCX: Table 6 Available balances (p.6), Table 20 Kelsey Park bridge (p.10), Table 28 Church House Gardens pond (p.14), and Table 29 S106 expenditure (p.14). Aggregate and NCIL caveats remain flagged; affected scalar totals remain withheld."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

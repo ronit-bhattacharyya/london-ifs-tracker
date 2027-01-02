@@ -613,6 +613,8 @@
       "SSP_2526_EXCLUDED_FROM_TRANSPORT_INVENTORY: PDF pp.29 and 33 describe a mixed public-realm, artwork and CCTV project without identifying the transport-specific share of the remaining balance.",
       "OPDC_DISPUTED_PERIOD_ALLOCATION_ROWS_WITHHELD: PDF pp.26, 27 and 30 print balances for SSP 2510, 2514 and 2530 under a 2024/25 allocation table heading; the values are retained as source evidence in audits/opdc-fund-holder-request.md, not as 2025/26 transport balances.",
       "OPDC_BOUNDARY_ATTRIBUTION_UNVERIFIED: Some project locations are near Ealing/Brent boundaries; no agreement-level host-borough match is established, so no borough total exclusion or duplicate attribution is inferred."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

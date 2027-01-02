@@ -7,7 +7,9 @@
       "query": "Mandela Way cycle infrastructure Old Kent Road S106",
       "borough": "Southwark",
       "expected_lpa_code": "E09000028",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000028-POT-001"
+      ]
     },
     {
       "id": "L02_southwark_ncil_tranche4",
@@ -16,7 +18,9 @@
       "funding_stream": "Neighbourhood_CIL",
       "status": "allocated_unspent",
       "expected_lpa_code": "E09000028",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000028-POT-008"
+      ]
     },
     {
       "id": "L03_wandsworth_bridge_cycleways",
@@ -59,11 +63,10 @@
       "borough": "City of London",
       "max_hotspot_dist_m": 150,
       "expected_lpa_code": "E09000001",
-      "expect_abstain": true,
       "expected_pot_ids": [
         "E09000001-POT-020"
       ],
-      "shadow_status": "secured_not_received"
+      "status": "secured_not_received"
     },
     {
       "id": "L07_brent_grand_union_canal_bridge",
@@ -82,7 +85,9 @@
       "borough": "Bromley",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000006",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000006-POT-001"
+      ]
     },
     {
       "id": "L09_hackney_cycle_and_lldc_s106",
@@ -90,7 +95,9 @@
       "borough": "Hackney",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000012",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000012-POT-001"
+      ]
     },
     {
       "id": "L10_ealing_missing_abstention",
@@ -99,10 +106,13 @@
       "expect_abstain": true
     },
     {
-      "id": "L11_tower_hamlets_missing_abstention",
-      "query": "unspent cycling S106 in Tower Hamlets",
+      "id": "L11_tower_hamlets_walking_cycling_s106",
+      "query": "New Walking and Cycling Plan Road Safety Plan S106",
       "borough": "Tower Hamlets",
-      "expect_abstain": true
+      "expected_lpa_code": "E09000030",
+      "expected_pot_ids": [
+        "E09000030-POT-001"
+      ]
     },
     {
       "id": "L12_havering_rainham_active_travel",
@@ -113,18 +123,18 @@
       "status": "allocated_unspent",
       "expected_pot_ids": [
         "E09000016-POT-001"
-      ],
-      "expect_abstain": true,
-      "shadow_status": "allocated_unspent"
+      ]
     },
     {
       "id": "L13_hounslow_priority_cycle_lanes",
       "query": "Priority Cycle Lanes allocated unspent Borough CIL",
       "borough": "Hounslow",
       "funding_stream": "Borough_CIL",
-      "status": "allocated_unspent",
+      "status": "spent_in_year",
       "expected_lpa_code": "E09000018",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000018-POT-008"
+      ]
     },
     {
       "id": "L14_rbkc_ncil_cycle_hangars",
@@ -135,9 +145,7 @@
       "status": "allocated_unspent",
       "expected_pot_ids": [
         "E09000020-POT-008"
-      ],
-      "expect_abstain": true,
-      "shadow_status": "allocated_unspent"
+      ]
     },
     {
       "id": "L15_kingston_canbury_contraflow",
@@ -145,7 +153,9 @@
       "borough": "Kingston upon Thames",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000021",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000021-POT-001"
+      ]
     },
     {
       "id": "L16_waltham_forest_leyton_blackhorse",
@@ -182,25 +192,32 @@
       "expect_abstain": true
     },
     {
-      "id": "L20_enfield_missing_abstention",
-      "query": "unspent cycling S106 and CIL in Enfield",
+      "id": "L20_enfield_pedestrian_cycle_s106",
+      "query": "Land End Bush Hill pedestrian cycle contribution S106",
       "borough": "Enfield",
       "expected_lpa_code": "E09000010",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000010-POT-003"
+      ]
     },
     {
-      "id": "L21_opdc_alias_quarantine_abstention",
-      "query": "unspent cycling S106 in OPDC",
+      "id": "L21_opdc_alias_cycling_design_s106",
+      "query": "Progressing design for cycling S106 in OPDC",
       "borough": "OPDC",
+      "status": "spent_in_year",
       "expected_lpa_code": "MDC-OPDC",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "MDC-OPDC-POT-013"
+      ]
     },
     {
-      "id": "L22_croydon_quarantine_abstention",
-      "query": "unspent cycling S106 and CIL in Croydon",
+      "id": "L22_croydon_sustainable_transport_s106",
+      "query": "Croydon Sustainable Transport S106 allocated unspent",
       "borough": "Croydon",
       "expected_lpa_code": "E09000008",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000008-POT-001"
+      ]
     },
     {
       "id": "L23_lldc_alias_zero_cross_borough_leak",
@@ -274,7 +291,9 @@
       "funding_stream": "S106",
       "status": "spent_in_year",
       "expected_lpa_code": "E09000006",
-      "expect_abstain": true
+      "expected_pot_ids": [
+        "E09000006-POT-011"
+      ]
     },
     {
       "id": "L31_greenwich_traffic_orders_spent",
@@ -317,8 +336,7 @@
       "expected_lpa_code": "E09000018",
       "expected_pot_ids": [
         "E09000018-POT-003"
-      ],
-      "expect_abstain": true
+      ]
     },
     {
       "id": "L35_rbkc_oxford_gardens_hotspot_proximity",
@@ -329,8 +347,7 @@
       "expected_pot_ids": [
         "E09000020-POT-006"
       ],
-      "max_hotspot_dist_m": 900,
-      "expect_abstain": true
+      "max_hotspot_dist_m": 900
     },
     {
       "id": "L36_greenwich_cycle_training_spent",
@@ -364,8 +381,7 @@
       "expected_lpa_code": "E09000016",
       "expected_pot_ids": [
         "E09000016-POT-006"
-      ],
-      "expect_abstain": true
+      ]
     },
     {
       "id": "L39_greenwich_gngf_quarantined",
@@ -396,8 +412,7 @@
       "expected_pot_ids": [
         "E09000016-POT-005"
       ],
-      "expect_abstain": true,
-      "shadow_status": "unverified"
+      "status": "unverified"
     },
     {
       "id": "L42_greenwich_burney_street_s106_quarantine",

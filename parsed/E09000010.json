@@ -205,7 +205,7 @@
       "status": "spent_in_year",
       "source_table_type": "in_year_spend",
       "amount_gbp": 51548.0,
-      "description": "Delta Works Site, 116 Millmarsh Lane \u2014 Walking and Cycling projects (spent 2025/26).",
+      "description": "Delta Works Site, 116 Millmarsh Lane — Walking and Cycling projects (spent 2025/26).",
       "citation": {
         "source_url": "https://www.enfield.gov.uk/__data/assets/pdf_file/0024/147246/Infrastructure-funding-statement-2025-to-2026-Planning.pdf",
         "page_number": 34,
@@ -235,7 +235,7 @@
       "status": "allocated_unspent",
       "source_table_type": "remaining_balance",
       "amount_gbp": 37780.53,
-      "description": "Land End and Bush Hill \u2014 Pedestrian and cycle contribution.",
+      "description": "Land End and Bush Hill — Pedestrian and cycle contribution.",
       "citation": {
         "source_url": "https://www.enfield.gov.uk/__data/assets/pdf_file/0024/147246/Infrastructure-funding-statement-2025-to-2026-Planning.pdf",
         "page_number": 38,
@@ -250,7 +250,7 @@
       "status": "allocated_unspent",
       "source_table_type": "remaining_balance",
       "amount_gbp": 19139.39,
-      "description": "100 Church St \u2014 Cycle parking contribution.",
+      "description": "100 Church St — Cycle parking contribution.",
       "citation": {
         "source_url": "https://www.enfield.gov.uk/__data/assets/pdf_file/0024/147246/Infrastructure-funding-statement-2025-to-2026-Planning.pdf",
         "page_number": 38,
@@ -266,9 +266,11 @@
     "arithmetic_passed": false,
     "needs_human_review": true,
     "flags": [
-      "ADMIN_CIL_SCOPE_UNRESOLVED: para_1g_iii \u00a3107,607 exceeds 5% of para_1b \u00a31,091,402.52 (\u00a354,570.13); the source does not separate Borough CIL and MCIL administration.",
-      "S106_INTERNAL_CONTRADICTION: Appendix G (p.12) itself notes 'Figures subject to reconciliation and will be updated'; para_3e \u00a31,271,544.91 vs row g \u00a31,868,193.8.",
+      "ADMIN_CIL_SCOPE_UNRESOLVED: para_1g_iii £107,607 exceeds 5% of para_1b £1,091,402.52 (£54,570.13); the source does not separate Borough CIL and MCIL administration.",
+      "S106_INTERNAL_CONTRADICTION: Appendix G (p.12) itself notes 'Figures subject to reconciliation and will be updated'; para_3e £1,271,544.91 vs row g £1,868,193.8.",
       "Publication date unknown: covers 2025/26; pages 1-2 are image-only cover pages."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

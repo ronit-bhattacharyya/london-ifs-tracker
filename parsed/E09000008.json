@@ -443,6 +443,8 @@
       "CROYDON_S106_ITEM_J_PARA_3I_DISPUTED_ZERO: source_url=https://www.croydon.gov.uk/sites/default/files/2026-12/annual-infrastructure-statement-2025-26.pdf | page_number=12 | table_ref=Section 106 Item j) | verbatim_row_label='j) The total amount of money (received under any planning obligations) during any year which was retained at the end of the reported year, and where any of the retained money has been allocated for the purposes of longer term maintenance (commuted sums), also identify separately the total amount of commuted sums held.' Source item j) maps to schema field para_3i_total_retained_end_of_year; its printed £0.00 is disputed against the reported unallocated and allocated-unspent balances, so the field remains null/not_reported.",
       "CROYDON_S106_3E_IN_YEAR_BASIS: source_url=https://www.croydon.gov.uk/sites/default/files/2026-12/annual-infrastructure-statement-2025-26.pdf | page_number=13 | table_ref=Table 4 | verbatim_row_label='Total'. The source separately labels the allocation and unspent columns for 2025/26; the unspent column total matches the item d) amount on p.11.",
       "CROYDON_CIL_ADMIN_RECONCILIATION_UNRESOLVED: source_url=https://www.croydon.gov.uk/sites/default/files/2026-12/annual-infrastructure-statement-2025-26.pdf | item E p.5 reports 2025/26 CIL expenditure of £3,171,506.65; Table 1 p.8 also totals £3,171,506.65; item G(iii) p.6 separately reports £260,506.86 in CIL administrative expenses. Preserve each source-reported amount; the statement does not explain how the admin line relates to the expenditure total, so do not add or subtract it pending clarification."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

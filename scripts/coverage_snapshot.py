@@ -68,8 +68,14 @@ def summarize(db: Path, lpas_csv: Path = DEFAULT_LPAS_CSV) -> dict[str, Any]:
     conn.row_factory = sqlite3.Row
     try:
         meta = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM meta")}
+        lpa_cols = {r[1] for r in conn.execute("PRAGMA table_info(lpas)").fetchall()}
+        pots_verified_expr = (
+            "COALESCE(pots_verified_for_search, 0) AS pots_verified_for_search"
+            if "pots_verified_for_search" in lpa_cols
+            else "0 AS pots_verified_for_search"
+        )
         register = conn.execute(
-            "SELECT lpa_code,lpa_name,compliance_status,needs_human_review FROM lpas"
+            f"SELECT lpa_code,lpa_name,compliance_status,needs_human_review,{pots_verified_expr} FROM lpas"
         ).fetchall()
         register_codes = [r["lpa_code"] for r in register]
         duplicate_register_codes = sorted(code for code, count in Counter(register_codes).items() if count > 1)
@@ -84,15 +90,20 @@ def summarize(db: Path, lpas_csv: Path = DEFAULT_LPAS_CSV) -> dict[str, Any]:
         published_rows = [r for r in register if r["compliance_status"] in PUBLISHED_STATUSES]
         published_codes = {r["lpa_code"] for r in published_rows}
         invalid_review_flags = [
-            r["lpa_code"] for r in register if r["needs_human_review"] not in (0, 1)
+            r["lpa_code"]
+            for r in register
+            if r["needs_human_review"] not in (0, 1) or r["pots_verified_for_search"] not in (0, 1)
         ]
         quarantined_published = [r for r in published_rows if r["needs_human_review"] == 1]
+        fully_quarantined_published = [
+            r for r in published_rows if r["needs_human_review"] == 1 and r["pots_verified_for_search"] != 1
+        ]
         non_published_flagged = [
             r
             for r in register
             if r["compliance_status"] not in (PUBLISHED_STATUSES | {"legacy_transition"}) and r["needs_human_review"] == 1
         ]
-        eligible_published_codes = published_codes - {r["lpa_code"] for r in quarantined_published}
+        eligible_published_codes = published_codes - {r["lpa_code"] for r in fully_quarantined_published}
         missing = [r for r in register if r["compliance_status"] == "missing_2025_26"]
         unknown_statuses = sorted(set(statuses.keys()) - ALLOWED_STATUSES)
         legacy_codes_in_db = {
@@ -114,7 +125,9 @@ def summarize(db: Path, lpas_csv: Path = DEFAULT_LPAS_CSV) -> dict[str, Any]:
             "pot_count_matches_metadata": total_pots == int(meta.get("pot_count", -1)),
             "all_pots_owned_by_eligible_published": not invalid_pot_owners,
             "no_review_flags_outside_published_or_legacy": not non_published_flagged,
-            "quarantined_absent_from_pots_table": all(not pots.get(r["lpa_code"], 0) for r in quarantined_published),
+            "quarantined_absent_from_pots_table": all(
+                not pots.get(r["lpa_code"], 0) for r in fully_quarantined_published
+            ),
             "missing_absent_from_pots_table": all(not pots.get(r["lpa_code"], 0) for r in missing),
         }
 

@@ -385,6 +385,8 @@
       "TOTAL_UNSPENT_BOROUGH_CIL_NOT_PRINTED: Southwark IFS p.15 prints the four para 1(l) components individually (£6,859,709.92, £34,324,559.29, £0.00, £0.00) without a single combined headline total, so total_unspent_borough_cil_gbp is null.",
       "PARA_1F_SUBTOTAL_NOT_PRINTED: source_url=https://www.southwark.gov.uk/sites/default/files/2026-12/Infrastructure-Funding-Statement-2025-2026.pdf | p.2 Schedule 2 Section 1(f) table prints no Total row; separate component rows in column 'Remaining' are 'Admin CIL' (£0.00), 'Neighbourhood CIL' (£17,277,248.79), 'CIL Land Payments' (£0.00), and 'Other CIL Cash' (£3,150,093.76) (arithmetic sum £20,427,342.55); para_1f_allocated_not_spent is left null/not_reported rather than citing a constructed composite label.",
       "E_AND_C_SCIL_ROW_DISTINCT_FROM_TFL_PASS_THROUGH: source_url=https://www.southwark.gov.uk/sites/default/files/2026-12/Infrastructure-Funding-Statement-2025-2026.pdf | p.4 row 'E&C TfL WORKS - SCIL SPENT 2025/26' reports £2,358,000 for 'Elephant & Castle Regeneration (part of the £10.816m approved to fund E&C Strategic Transport)'. Retain this source-reported SCIL transport expenditure; the report separately labels the p.46 S106 row 'TfL Transport S106 (paid to TfL)' as a payment to TfL, and does not identify the p.4 row as that pass-through."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }

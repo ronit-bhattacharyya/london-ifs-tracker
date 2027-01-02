@@ -367,6 +367,8 @@
       "S106_3E_HEADLINE_AND_TABLE6_CONFLICT: Section 3.3 (p.25) reports £2.99m allocated in 2025/26 was not spent, while Table 6 (p.26) lists project-level Allocations Remaining that do not reconcile with the rounded narrative headline. The exact structured amount and basis are withheld pending reconciliation.",
       "HACKNEY_LLDC_TRANSFER_EXCLUDED_FROM_POTS_466183: Removed £466,182.87 post-Dec-2024 LLDC-transferred S106 row (formerly POT-006) from transport_and_active_travel_pots because Table 6 p.26 gives no infrastructure category; do not classify as healthy_streets_public_realm without council confirmation.",
       "TRAVEL_PLAN_NOT_CLASSIFIED_AS_CYCLING: Source https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg | page_number=26 | table_ref=Table 6 | verbatim_row_label='Travel Plan Contribution'. The source does not establish cycling eligibility; omitted from transport pots."
-    ]
+    ],
+    "headline_needs_review": true,
+    "pots_verified_for_search": true
   }
 }
