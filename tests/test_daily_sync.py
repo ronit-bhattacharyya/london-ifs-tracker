@@ -30,11 +30,11 @@ def test_staging_database_name_avoids_configured_live_database_basename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("LCC_DB_PATH", str(tmp_path / "live" / "lcc_search.staging.db"))
-    first_stage_name = daily_sync._staging_database_name()
+    first_stage_name = daily_sync._staging_database_name(tmp_path)
     assert first_stage_name != "lcc_search.staging.db"
 
     monkeypatch.setenv("LCC_DB_PATH", str(tmp_path / "live" / first_stage_name))
-    assert daily_sync._staging_database_name() != first_stage_name
+    assert daily_sync._staging_database_name(tmp_path) != first_stage_name
 
 
 @pytest.mark.parametrize("alias", ["lcc_search.staging.db.", "lcc_search.staging.db ", "ｌｃｃ_search.staging.db"])
@@ -42,7 +42,7 @@ def test_staging_database_name_normalizes_portable_filesystem_aliases(
     alias: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("LCC_DB_PATH", str(tmp_path / "live" / alias))
-    selected = daily_sync._staging_database_name()
+    selected = daily_sync._staging_database_name(tmp_path)
 
     assert selected != alias.rstrip(" .")
     assert selected != "lcc_search.staging.db"
@@ -61,7 +61,7 @@ def test_staging_database_name_avoids_resolved_configured_live_database_basename
         pytest.skip("Creating symlinks is unavailable")
     monkeypatch.setenv("LCC_DB_PATH", str(configured_alias))
 
-    assert daily_sync._staging_database_name() != actual_live_db.name
+    assert daily_sync._staging_database_name(tmp_path) != actual_live_db.name
 
 
 @pytest.mark.parametrize(

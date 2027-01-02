@@ -563,22 +563,51 @@ def _replace_staged_index(
                     raise RuntimeError(
                         "Safe Linux publication requires an available /proc/self/fd mount."
                     )
+                source_digest = _sha256_file_descriptor(source_file_descriptor)
                 os.link(descriptor_dir / str(source_file_descriptor), target_path.name,
                         dst_dir_fd=target_directory, follow_symlinks=True)
-                published_file = os.stat(
-                    target_path.name, dir_fd=target_directory, follow_symlinks=False
-                )
-                if ((published_file.st_dev, published_file.st_ino)
-                        != (source_file.st_dev, source_file.st_ino)):
-                    raise RuntimeError(
-                        "Published index entry does not match the opened staged file."
-                    )
+                published_descriptor: int | None = None
+                try:
+                    published_descriptor = os.open(target_path.name, source_flags, dir_fd=target_directory)
+                    published_file = os.fstat(published_descriptor)
+                    if ((published_file.st_dev, published_file.st_ino)
+                            != (source_file.st_dev, source_file.st_ino)):
+                        raise RuntimeError(
+                            "Published index entry does not match the opened staged file."
+                        )
+                    published_digest = _sha256_file_descriptor(published_descriptor)
+                    if published_digest != source_digest:
+                        raise RuntimeError(
+                            "Staged index content changed during publication; refusing the published entry."
+                        )
+                except BaseException:
+                    try:
+                        current = os.stat(
+                            target_path.name, dir_fd=target_directory, follow_symlinks=False
+                        )
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        if (current.st_dev, current.st_ino) == (source_file.st_dev, source_file.st_ino):
+                            os.unlink(target_path.name, dir_fd=target_directory)
+                    raise
+                finally:
+                    if published_descriptor is not None:
+                        os.close(published_descriptor)
             finally:
                 os.close(target_directory)
         finally:
             os.close(source_file_descriptor)
     finally:
         os.close(source_directory)
+
+
+def _sha256_file_descriptor(file_descriptor: int) -> str:
+    digest = hashlib.sha256()
+    os.lseek(file_descriptor, 0, os.SEEK_SET)
+    while chunk := os.read(file_descriptor, 1024 * 1024):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _windows_replace_in_pinned_directory(

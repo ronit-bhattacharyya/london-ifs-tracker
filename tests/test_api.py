@@ -428,6 +428,58 @@ def test_build_index_does_not_publish_replaced_staged_name(
         assert conn.execute("SELECT value FROM meta WHERE key='fixture'").fetchone()[0] == "staged index"
 
 
+def test_build_index_removes_linux_publication_if_staged_content_changes_after_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "changed-stage.db"
+    target.parent.mkdir()
+    real_link = os.link
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def link_then_mutate(source: str | os.PathLike[str], destination: str | os.PathLike[str], **kwargs: object) -> None:
+        real_link(source, destination, **kwargs)
+        with open(source, "r+b") as staged:
+            staged.seek(0)
+            staged.write(b"changed-after-link")
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", link_then_mutate)
+    with pytest.raises(RuntimeError, match="content changed during publication"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert not target.exists()
+
+
+def test_build_index_fails_closed_if_linux_descriptor_path_disappears_during_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("Requires Linux descriptor-based hardlink publication")
+    monkeypatch.setattr(retrieval_engine, "REPO_ROOT", tmp_path)
+    target = tmp_path / "staging" / "missing-proc-fd.db"
+    target.parent.mkdir()
+
+    def build_stub(conn: sqlite3.Connection, _parsed: Path, _lpas: Path, _hotspots: Path) -> dict[str, str]:
+        conn.execute("INSERT INTO meta VALUES ('fixture', 'staged index')")
+        return {}
+
+    def fail_link(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError("descriptor path disappeared")
+
+    monkeypatch.setattr(retrieval_engine, "_populate_index", build_stub)
+    monkeypatch.setattr(retrieval_engine.os, "link", fail_link)
+    with pytest.raises(FileNotFoundError, match="descriptor path disappeared"):
+        retrieval_engine.build_index(tmp_path, tmp_path / "lpas.csv", tmp_path / "hotspots.json", target)
+
+    assert not target.exists()
+
+
 def test_build_index_places_private_stage_on_destination_filesystem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

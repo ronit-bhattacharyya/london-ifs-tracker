@@ -170,6 +170,32 @@ def test_promotion_lock_releases_after_exception(tmp_path):
         publication._require_promotion_lock(tmp_path)
 
 
+def test_promotion_lock_deduplicates_configured_database_in_same_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("LCC_DB_PATH", str(tmp_path / "configured.db"))
+
+    with promotion_lock(tmp_path):
+        publication._require_promotion_lock(tmp_path)
+        assert (tmp_path / ".lcc-promotion.lock").is_dir()
+
+    assert not (tmp_path / ".lcc-promotion.lock").exists()
+
+
+def test_promotion_lock_covers_configured_database_through_directory_symlink(tmp_path, monkeypatch):
+    canonical = tmp_path / "canonical"
+    configured = tmp_path / "configured"
+    other_data = tmp_path / "other-data"
+    canonical.mkdir()
+    other_data.mkdir()
+    try:
+        configured.symlink_to(canonical, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating directory symlinks is unavailable")
+    monkeypatch.setenv("LCC_DB_PATH", str(configured / "live.db"))
+
+    with promotion_lock(other_data):
+        publication._require_promotion_lock(canonical)
+
+
 def test_child_cannot_impersonate_an_active_promotion_lock(tmp_path):
     code = (
         "from pathlib import Path; "

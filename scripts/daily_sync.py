@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -89,8 +90,14 @@ def _normalized_database_name(name: str) -> str:
     return unicodedata.normalize("NFKC", name).casefold().rstrip(" .")
 
 
-def _staging_database_name(staging_out_dir: Path | None = None) -> str:
+def _staging_database_name(staging_out_dir: Path) -> str:
     """Choose an unused stage filename distinct from configured production DBs."""
+    try:
+        staging_info = staging_out_dir.lstat()
+    except FileNotFoundError as exc:
+        raise ValueError("Stage output directory must already exist as a real directory") from exc
+    if not stat.S_ISDIR(staging_info.st_mode):
+        raise ValueError("Stage output directory must be a real directory, not a symlink or file")
     live_names = {_normalized_database_name("lcc_search.db")}
     if configured_db := os.environ.get("LCC_DB_PATH"):
         configured_path = Path(configured_db)
@@ -100,8 +107,6 @@ def _staging_database_name(staging_out_dir: Path | None = None) -> str:
     def available(candidate: str) -> bool:
         if _normalized_database_name(candidate) in live_names:
             return False
-        if staging_out_dir is None:
-            return True
         for suffix in ("", "-wal", "-shm", "-journal"):
             try:
                 (staging_out_dir / f"{candidate}{suffix}").lstat()
