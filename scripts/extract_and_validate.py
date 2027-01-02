@@ -1366,7 +1366,7 @@ def validate_record(
                 if ckey not in cells_cache:
                     cells_cache[ckey] = _tc.extract_html_table_cells(page_map["html"]) if ft == "html" else load_cells_for_document(doc_path, ft, pages=None if "all" in page_map else _parse_cited_page_numbers(pnum))
                 ok_cell, _, cell_msg = verify_cell_citation(
-                    float(amt), lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
+                    amt, lbl, cells_cache[ckey], col_header=col_hdr, table_id=table_id, raw_cell_text=raw_cell_text
                 )
                 if not ok_cell:
                     emit_audit(f"[H1.2] {path}: {cell_msg}")

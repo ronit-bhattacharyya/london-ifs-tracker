@@ -29,10 +29,10 @@ class TableCell:
     unit_scale: float | None = 1.0
 
 
-def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> float | None:
+def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> Decimal | None:
     cleaned = " ".join(str(raw_text or "").split())
     if cleaned.lower() == "nil":
-        return 0.0
+        return Decimal(0)
     norm, negative = _DASH_MINUS_RE.sub("-", cleaned), False
     if norm.startswith("(") and norm.endswith(")"):
         negative, norm = True, norm[1:-1].strip()
@@ -44,7 +44,7 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> fl
     else:
         norm = stripped
     pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places}}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
-    return ((-1 if negative else 1) * float(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
+    return ((-1 if negative else 1) * Decimal(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
 
 
 def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str) -> float | None:
@@ -121,7 +121,7 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
 
     out: list[TableCell] = []
     for t_idx, tbl in enumerate(BeautifulSoup(html_text, "html.parser").find_all("table")):
-        trs, header_rows, title_ctx = tbl.find_all("tr"), 0, ""
+        trs, header_rows, title_ctx = tbl.find_all("tr"), 0, tbl.caption.get_text(" ", strip=True) if tbl.caption else ""
         rows: list[list[str]] = []
         for idx, tr in enumerate(trs):
             cols = tr.find_all(["th", "td"], recursive=False)
@@ -146,7 +146,7 @@ def _norm_text(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
-def verify_cell_citation(amount_gbp: float, row_label: str, cells: list[TableCell], *,
+def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[TableCell], *,
     col_header: str | None = None, table_id: str | None = None, raw_cell_text: str | None = None) -> tuple[bool, TableCell | None, str]:
     if not table_id or not col_header:
         return False, None, "table_id and col_header are required for cell verification"
@@ -159,7 +159,7 @@ def verify_cell_citation(amount_gbp: float, row_label: str, cells: list[TableCel
     parsed = parse_cell_amount(cell.raw_cell_text, decimal_places=3 if cell.unit_scale == 1000 else None)
     if parsed is None or cell.unit_scale is None:
         return False, None, f"no exact numeric cell matched row_label='{row_label}'"
-    drift = abs(Decimal(str(parsed)) * Decimal(str(cell.unit_scale)) - Decimal(str(amount_gbp)))
+    drift = abs(parsed * Decimal(str(cell.unit_scale)) - Decimal(str(amount_gbp)))
     return (True, cell, "matched") if drift == 0 else (False, cell, f"cell mismatch{' (> £1,000 drift)' if drift > 1000.0 else ''}: expected £{amount_gbp:,.2f}, got '{cell.raw_cell_text}' (drift £{drift:,.2f})")
 
 
