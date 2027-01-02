@@ -10,11 +10,12 @@ from typing import Any
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
 _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)", re.I)
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
+_BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
-_UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\b|(?:in\s+)?(?:£|gbp)\b)", re.I)
+_UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\s+(?:(?:in|shown\s+in|reported\s+in)\s+)?(?:£|gbp)\b|(?:amount|value|figure)s?\s*\(\s*(?:£|gbp)\b|(?:£|gbp)\b)", re.I)
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,8 @@ def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, 
     page_scale_conflict = _CURRENCY_RE.search(conflict_context) and _THOUSANDS_RE.search(conflict_context) and _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(hdr + " " + context)
     header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
     conflicting_units = page_scale_conflict or header_scale_conflict
-    if _NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context) or conflicting_units:
+    if (_NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context + " " + conflict_context)
+            or _BILLIONS_RE.search(hdr + " " + context + " " + conflict_context) or conflicting_units):
         return None
     return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
 
