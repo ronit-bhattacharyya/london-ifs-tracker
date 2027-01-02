@@ -8,7 +8,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from scripts.extraction import table_cells
 
 
-def _write_pdf_table_fixture(path: Path) -> list[table_cells.TableCell]:
+def _write_pdf_table_fixture(path: Path, header: str = "Amount") -> list[table_cells.TableCell]:
     writer = pypdf.PdfWriter()
     page = writer.add_blank_page(width=300, height=300)
     font = DictionaryObject(
@@ -27,8 +27,9 @@ def _write_pdf_table_fixture(path: Path) -> list[table_cells.TableCell]:
         b"0 0 0 RG 1 w 50 270 m 250 270 l S 50 250 m 250 250 l S "
         b"50 230 m 250 230 l S 50 270 m 50 230 l S 150 270 m 150 230 l S "
         b"250 270 m 250 230 l S BT /F1 10 Tf 50 285 Td "
-        b"(Amounts in GBP thousands) Tj 0 -30 Td (Project) Tj 100 0 Td "
-        b"(Amount) Tj -100 -20 Td (Cycleway) Tj 100 0 Td (250.000) Tj ET"
+        b"(Amounts in GBP thousands) Tj 0 -30 Td (Project) Tj 100 0 Td ("
+        + header.encode("ascii")
+        + b") Tj -100 -20 Td (Cycleway) Tj 100 0 Td (250.000) Tj ET"
     )
     page[NameObject("/Contents")] = writer._add_object(stream)
     writer.write(path)
@@ -106,6 +107,14 @@ def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
     assert second[1].unit_scale is None
     assert not table_cells.extract_html_table_cells(html, "missing-page")
     assert not table_cells.extract_html_table_cells(html, "row-one")
+
+    nested = table_cells.extract_html_table_cells(
+        "<table id='outer'><tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>"
+        "<table id='inner'><tr><th>Row</th><th>Applications</th></tr><tr><td>Cycleway</td><td>3</td></tr></table>"
+        "</td></tr></table>"
+    )
+    assert {cell.table_id for cell in nested} == {"inner"}
+    assert not table_cells.verify_cell_citation(3, "Cycleway", nested, col_header="Amount (£)", table_id="outer")[0]
 
     adjacent_tables = table_cells.extract_html_table_cells(
         "<p>Amounts in GBP thousands</p><table id='scaled'><tr><th>Row</th><th>Amount</th></tr>"
@@ -209,6 +218,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
         [["Row", "CIL projects completed"], ["Cycleway", "3"]], "all", "projects", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
+        [["Row", "No. of CIL schemes"], ["Cycleway", "3"]], "all", "scheme_count", global_unit_context="CIL funding (£)"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
         [["Row", "Notes"], ["Cycleway", "250"]], "all", "n", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells([["Row", "Spent in year (£)"], ["Cycleway", "250"]], "all", "year")[1].unit_scale == 1
@@ -276,8 +288,14 @@ def test_docx_cell_verification_fails_closed_without_rendered_pages(tmp_path: Pa
     assert table_cells.extract_docx_table_cells(section_path) == []
 
 
-def test_pdf_extraction_verifies_a_cell_and_reads_units_from_page_title(tmp_path: Path) -> None:
+def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path: Path) -> None:
     cells = _write_pdf_table_fixture(tmp_path / "table_cells.pdf")
-    assert table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
+    amount_cell = next(cell for cell in cells if cell.row_label == "Cycleway" and cell.col_index == 1)
+    assert amount_cell.unit_scale is None
+    assert not table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
     assert not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Amount", table_id="pdf_p1_t1")[0]
-    assert next(cell for cell in cells if cell.row_label == "Cycleway" and cell.col_index == 1).bbox is not None
+    assert amount_cell.bbox is not None
+    explicitly_scaled = _write_pdf_table_fixture(tmp_path / "table_cells_scaled.pdf", "Amount (GBP 000s)")
+    assert table_cells.verify_cell_citation(
+        250000, "Cycleway", explicitly_scaled, col_header="Amount (GBP 000s)", table_id="pdf_p1_t1"
+    )[0]

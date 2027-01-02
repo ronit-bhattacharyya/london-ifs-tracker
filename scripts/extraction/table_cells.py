@@ -12,7 +12,7 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|no\.|count|qty|quantity|applications?|projects?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 
 
@@ -98,7 +98,7 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
                 if len(rows) != len(boxes) or _pdf_has_ambiguous_spans(boxes):
                     continue
-                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes, unit_context=(page.crop((0, max(0, tbl.bbox[1] - 40), page.width, tbl.bbox[1])).extract_text() or "") if tbl.bbox[1] > 0 else ""))
+                out.extend(_grid_to_cells(rows, idx + 1, f"pdf_p{idx + 1}_t{t_idx + 1}", boxes))
     return out
 
 
@@ -156,6 +156,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
 
     out: list[TableCell] = []
     for t_idx, tbl in enumerate(tables):
+        if tbl.find("table") is not None:
+            continue
         trs, header_rows, title_ctx = tbl.find_all("tr"), 0, tbl.caption.get_text(" ", strip=True) if tbl.caption else ""
         rows: list[list[str]] = []
         for idx, tr in enumerate(trs):

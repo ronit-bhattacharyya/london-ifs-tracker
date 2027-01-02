@@ -1470,10 +1470,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate parsed London IFS JSON files.")
     parser.add_argument("--parsed-dir", required=True, type=Path)
     parser.add_argument("--schema", required=True, type=Path)
-    parser.add_argument("--raw-dir", default=None, type=Path, help="Optional raw/ directory for SHA-256 & page-text verification")
+    parser.add_argument(
+        "--raw-dir", default=None, type=Path,
+        help="raw/ directory for source, page, and exact table-cell verification; without it, those source checks are skipped",
+    )
     parser.add_argument("--audit-strict", action="store_true", help="Promote all H1 statutory/raw/basis/lifecycle warnings to hard errors")
     parser.add_argument("--strict", action="store_true", help="Fail on any warning (including needs_human_review quarantine)")
     args = parser.parse_args()
+
+    if args.audit_strict and args.raw_dir is None:
+        parser.error("--audit-strict requires --raw-dir for source and exact table-cell verification")
+    if args.raw_dir is None:
+        print("NOTE: --raw-dir not supplied; exact source page and table-cell verification was skipped.")
 
     schema = json.loads(args.schema.read_text(encoding="utf-8"))
     files = sorted(args.parsed_dir.glob("*.json"))
