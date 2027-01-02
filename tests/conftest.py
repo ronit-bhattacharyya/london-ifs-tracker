@@ -38,13 +38,13 @@ def use_synthetic_publication_sources(publication_raw_dir: Path, monkeypatch: py
     monkeypatch.setattr(validator_module, "DEFAULT_RAW_DIR", publication_raw_dir)
 
 
-@pytest.fixture
-def verified_source_builder(tmp_path: Path):
+@pytest.fixture(scope="module")
+def verified_source_builder(tmp_path_factory: pytest.TempPathFactory):
     config_dir = Path(__file__).resolve().parent.parent / "config"
     with (config_dir / "london_lpas.csv").open(encoding="utf-8", newline="") as fh:
         domains = {row["lpa_code"]: row["primary_domain"] for row in csv.DictReader(fh)}
 
-    raw_dir = tmp_path / "verified_raw"
+    raw_dir = tmp_path_factory.mktemp("verified_source_builder") / "raw"
     manifest: dict[str, dict[str, object]] = {}
 
     def attach(record: dict[str, object]) -> None:

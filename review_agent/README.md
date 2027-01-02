@@ -14,6 +14,10 @@ Primary council IFS documents (PDF, DOCX, HTML) are stored in the private Cloud 
   - `RAW_DIR=/raw`
   - `RAW_REQUIRE_MOUNT=true`
 
+The deployed `pr-review-agent` Cloud Run service has this GCS FUSE mount and its runtime service account has `roles/storage.objectViewer` on the source bucket. The trusted `pull_request_target` workflow sends the main-branch manifest; review tools then read and SHA-256 verify the matching source bytes directly from `/raw`.
+
+DOCX files can be inspected by the reviewer, but page-bound table-cell verification fails closed until a rendered PDF is available.
+
 ### Verification Rules (Fail Closed)
 - `/review` accepts only a trusted `raw/manifest.json` fetched from `main` by `.github/workflows/adversarial_review.yml` (`raw_manifest_status: "trusted_main"`). It **refuses** to fall back to an unverified `manifest.json` stored beside the files when `raw_manifest_status` is `"fetch_failed"` or `"not_supplied"`.
 - Every referenced file is checked for path containment (no traversal, no symlinks, no arbitrary paths) and verified against its expected 64-char SHA-256 digest before returning extracts or tool results.

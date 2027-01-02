@@ -48,7 +48,7 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
         if record.get("compliance_status") == "missing_2025_26":
             continue
         url = f"https://fixture.invalid/{code}/synthetic.html"
-        rows = [f"Synthetic test source for {code}"]
+        rows = []
         for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
             section = record[section_name]
             for key, value in list(section.items()):
@@ -77,14 +77,25 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
             label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
             if not pot.get("lat") and not pot.get("lon"):
                 label += f" fixture row {index + 1}"
-            citation.update(source_url=url, page_number=1, table_ref="Synthetic fixture table", verbatim_row_label=label)
+            citation.update(source_url=url, page_number=f"page-{code}", table_id="synthetic-pots-table", col_header="Amount", raw_cell_text=f"£{float(pot['amount_gbp']):,.2f}", table_ref="Synthetic fixture table", verbatim_row_label=label)
             pot["source_table_type"] = {
                 "unallocated": "remaining_balance", "allocated_unspent": "remaining_balance",
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
                 "unverified": "gross_allocation",
             }[pot["status"]]
-            rows.append(f"{label} £{float(pot['amount_gbp']):,.2f} | synthetic row terminator")
-        content = ("<html><body>" + "".join(f"<p>{html.escape(row)}</p>" for row in rows) + "</body></html>").encode()
+            funding_stream = str(pot["funding_stream"]).replace("_", " ")
+            rows.append(
+                f"<tr><td>{html.escape(label)}</td><td>{html.escape(funding_stream)}</td>"
+                f"<td>£{float(pot['amount_gbp']):,.2f}</td></tr>"
+            )
+        content = (
+            f"<html><body><section id='page-{code}'>"
+            f"<h1>Infrastructure Funding Statement</h1>"
+            f"<p>Synthetic integration source for {html.escape(record['lpa_name'])}.</p>"
+            "<table id='synthetic-pots-table'><tr><th>Project</th><th>Funding stream</th><th>Amount</th></tr>"
+            + "".join(rows)
+            + "</table></section></body></html>"
+        ).encode()
         doc = raw_dir / code / "synthetic.html"
         doc.parent.mkdir()
         doc.write_bytes(content)
@@ -148,6 +159,13 @@ def test_quarantined_lpas_keep_positive_queries_with_full_corpus(tmp_path: Path)
     assert all(case["production_lpa_isolated"] for case in references)
     assert all(case["lpa_isolated"] and case["excluded_ids_absent"] for case in references)
     assert all(case["hotspot_within_bound"] for case in references)
+    cell_quarantines = [case for case in report["cases"] if case["type"] == "cell_quarantine"]
+    assert len(cell_quarantines) == 17
+    assert all(case["passed"] for case in cell_quarantines)
+    assert all(case["exact_source_values_retained"] for case in cell_quarantines)
+    assert all(case["production_quarantine_enforced"] for case in cell_quarantines)
+    assert report["metrics"]["unverified_source_value_precision"] == 1.0
+    assert report["metrics"]["unverified_source_quarantine_safety"] == 1.0
     explicit_unverified = [case for case in references if case["production_status"] == "unverified"]
     assert explicit_unverified
     assert all(case["production_quarantine_enforced"] for case in explicit_unverified)

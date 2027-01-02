@@ -30,9 +30,22 @@ def _make_html_fixture(
     amount: float = 50000.0,
 ) -> dict:
     url = f"https://{domain}/ifs/2025-26/ifs.html"
-    label = f"{lpa_name} Cycle Lane Contribution"
+    table_id = "ifs-schedule-2"
+    col_header = "Reported amount (£)"
+    reported_amount = f"£{amount:,.2f}"
+    cil_row = "Borough CIL total unspent balance"
+    s106_row = "S106 retained total at year end"
+    label = f"S106 {lpa_name} Cycle Lane Contribution unallocated remaining balance"
     if body_html is None:
-        body_html = f"<h2>Unspent Balance Table</h2><p>{label} — unallocated remaining balance £{amount:,.2f}</p>"
+        body_html = (
+            "<section id='1'><h2>Unspent Balance Table</h2>"
+            f'<table id="{table_id}"><thead><tr><th>Schedule 2 row</th><th>{col_header}</th></tr></thead>'
+            "<tbody>"
+            f"<tr><td>{cil_row}</td><td>{reported_amount}</td></tr>"
+            f"<tr><td>{s106_row}</td><td>{reported_amount}</td></tr>"
+            f"<tr><td>{label}</td><td>{reported_amount}</td></tr>"
+            "</tbody></table></section>"
+        )
     html_bytes = f"<html><body>{body_html}</body></html>".encode("utf-8")
     raw_file = raw_dir / lpa_code / "ifs.html"
     raw_file.parent.mkdir(parents=True, exist_ok=True)
@@ -78,7 +91,10 @@ def _make_html_fixture(
         "source_url": url,
         "page_number": 1,
         "table_ref": "Unspent Balance Table",
-        "verbatim_row_label": label,
+        "verbatim_row_label": cil_row,
+        "table_id": table_id,
+        "col_header": col_header,
+        "raw_cell_text": reported_amount,
     }
     rec["s106_schedule_2_para_3"]["para_3i_total_retained_end_of_year"] = {
         "amount_gbp": amount,
@@ -88,7 +104,10 @@ def _make_html_fixture(
             "source_url": url,
             "page_number": 1,
             "table_ref": "Unspent Balance Table",
-            "verbatim_row_label": label,
+            "verbatim_row_label": s106_row,
+            "table_id": table_id,
+            "col_header": col_header,
+            "raw_cell_text": reported_amount,
         },
     }
     pot = copy.deepcopy(rec["transport_and_active_travel_pots"][0])
@@ -102,6 +121,9 @@ def _make_html_fixture(
             "page_number": 1,
             "table_ref": "Unspent Balance Table",
             "verbatim_row_label": label,
+            "table_id": table_id,
+            "col_header": col_header,
+            "raw_cell_text": reported_amount,
         },
     )
     rec["transport_and_active_travel_pots"] = [pot]

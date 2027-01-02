@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import html
 import json
 import os
+import re
 import shutil
 import sqlite3
 from pathlib import Path
@@ -1072,15 +1075,16 @@ def test_boroughs_scorecard_and_reconciliation_flags(client: TestClient) -> None
         assert "Quarantined" in qb.get("quarantine_caveat", "")
         assert qb["indexed_unspent_transport_gbp"] == 0.0
 
-    # Headline-quarantined LPAs expose verified transport pots while withholding headlines
+    # Headline-quarantined LPAs without structured pot cells remain quarantined.
     for hq_code in ("E09000008", "MDC-OPDC"):
         hqb = by_code[hq_code]
-        assert hqb["quarantined"] is False
+        assert hqb["quarantined"] is True
         assert hqb["headline_quarantined"] is True
-        assert hqb["pots_verified_for_search"] is True
+        assert hqb["pots_verified_for_search"] is False
         assert hqb["unspent_borough_cil_gbp"] is None
         assert hqb["retained_s106_gbp"] is None
         assert len(hqb["reconciliation_flags"]) >= 1
+        assert any("POTS_VERIFICATION_FAILED" in flag for flag in hqb["reconciliation_flags"])
 
 
 def test_coverage_register_and_quarantined_search_exclusion(client: TestClient) -> None:
@@ -1132,17 +1136,17 @@ def test_live_map_excludes_quarantined_records(client: TestClient) -> None:
         assert all(record["status"] not in ("unverified", "allocation_reported") for record in collection)
 
 
-def test_search_southwark_and_councillor_draft(client: TestClient) -> None:
+def test_search_southwark_requires_structured_cells_and_richmond_remains_searchable(client: TestClient) -> None:
     sw = client.post(
         "/api/search",
         json={"query": "Mandela Way cycle infrastructure Old Kent Road S106", "borough": "Southwark"},
     )
     assert sw.status_code == 200
     qdata = sw.json()
-    assert qdata["abstained"] is False
-    assert qdata["headline_quarantined"] is True
-    assert len(qdata["results"]) > 0
-    assert qdata["results"][0]["pot_id"] == "E09000028-POT-001"
+    assert qdata["abstained"] is True
+    assert qdata["quarantined"] is True
+    assert qdata["results"] == []
+    assert any("POTS_VERIFICATION_FAILED" in flag for flag in qdata["reconciliation_flags"])
 
     resp = client.post(
         "/api/search",
@@ -1164,8 +1168,8 @@ def test_search_southwark_and_councillor_draft(client: TestClient) -> None:
     assert "When is delivery planned" in draft
 
 
-def test_southwark_positive_retrieval_when_unquarantined_and_renumbered_ids(tmp_path: Path) -> None:
-    """Run the full gated retrieval evaluator on a full 35-LPA corpus with only Southwark's quarantine overridden."""
+def test_southwark_cannot_be_unquarantined_without_structured_cell_evidence(tmp_path: Path) -> None:
+    """A flag override cannot publish Southwark rows whose source cells are unverified."""
     parsed_copy = tmp_path / "parsed"
     shutil.copytree(REPO_ROOT / "parsed", parsed_copy)
     sw = json.loads((parsed_copy / "E09000028.json").read_text(encoding="utf-8"))
@@ -1181,47 +1185,155 @@ def test_southwark_positive_retrieval_when_unquarantined_and_renumbered_ids(tmp_
         raw_dir=REPO_ROOT / "raw",
     )
 
-    # Directly verify all indexed Southwark rows without ranking or filters
+    # The source values and precision remain in parsed data, but none are indexed.
     with sqlite3.connect(db_path) as conn:
         rows = conn.execute(
             "SELECT pot_id, amount_gbp, verbatim_row_label FROM pots WHERE lpa_code = 'E09000028' ORDER BY pot_id"
         ).fetchall()
-    assert len(rows) == 8
-    by_id = {pot_id: (amt, lbl) for pot_id, amt, lbl in rows}
-    assert by_id["E09000028-POT-001"][0] == 249900.0
-    assert by_id["E09000028-POT-008"][0] == 3485116.4
-    assert all("CIL Highways 2024-25" not in lbl for _, _, lbl in rows)
-    assert all("TfL Transport S106" not in lbl for _, _, lbl in rows)
+    assert rows == []
+    with sqlite3.connect(db_path) as conn:
+        status = conn.execute(
+            "SELECT needs_human_review, headline_needs_review, pots_verified_for_search, reconciliation_flags_json "
+            "FROM lpas WHERE lpa_code = 'E09000028'"
+        ).fetchone()
+    assert status is not None
+    assert status[:3] == (1, 1, 0)
+    assert "POTS_VERIFICATION_FAILED" in status[3]
+    preserved = json.loads((parsed_copy / "E09000028.json").read_text(encoding="utf-8"))
+    assert len(preserved["transport_and_active_travel_pots"]) == 8
+    assert preserved["transport_and_active_travel_pots"][0]["amount_gbp"] == 249900.0
+    assert preserved["transport_and_active_travel_pots"][7]["amount_gbp"] == 3485116.4
 
-    # Run the full gated evaluator on L01 + L02 (preserving positive retrieval, citation & isolation gates)
+
+def test_synthetic_southwark_positive_retrieval_keeps_citation_and_isolation_gates(tmp_path: Path) -> None:
+    """Exercise positive retrieval against hash-pinned synthetic table cells."""
+    parsed_dir = tmp_path / "parsed"
+    raw_dir = tmp_path / "raw"
+    parsed_dir.mkdir()
+    record = json.loads((REPO_ROOT / "parsed" / "E09000028.json").read_text(encoding="utf-8"))
+    url = "https://www.southwark.gov.uk/fixture/ifs-2025-26.html"
+
+    for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
+        section = record[section_name]
+        for key, value in list(section.items()):
+            if isinstance(value, dict) and "amount_gbp" in value:
+                value.update(amount_gbp=None, reporting_basis="not_reported", excludes_mayoral_cil=None)
+                value.pop("is_derived", None)
+                value.pop("derivation_note", None)
+                value["citation"] = {
+                    "source_url": "", "page_number": None,
+                    "table_ref": "Schedule 2 Summary", "verbatim_row_label": None,
+                }
+            elif key in ("mayoral_cil_excluded_gbp", "total_unspent_borough_cil_gbp"):
+                section[key] = None
+            elif key.endswith("_gbp_citation"):
+                del section[key]
+    checks = record["reconciliation_checks"]
+    checks.update(
+        needs_human_review=False,
+        headline_needs_review=False,
+        pots_verified_for_search=True,
+        flags=[],
+        cil_retained_sum_diff_gbp=None,
+        s106_retained_sum_diff_gbp=None,
+    )
+
+    rows: list[str] = []
+    for index, pot in enumerate(record["transport_and_active_travel_pots"]):
+        citation = pot["citation"]
+        label = re.sub(r"\[[^]]*\]", "", str(citation.get("verbatim_row_label") or "")).strip()
+        if not pot.get("lat") and not pot.get("lon"):
+            label += f" fixture row {index + 1}"
+        amount_text = f"£{float(pot['amount_gbp']):,.2f}"
+        citation.update(
+            source_url=url,
+            page_number="page-E09000028",
+            table_ref="Synthetic transport pots",
+            table_id="synthetic-pots-table",
+            col_header="Amount",
+            raw_cell_text=amount_text,
+            verbatim_row_label=label,
+        )
+        pot["source_table_type"] = {
+            "unallocated": "remaining_balance",
+            "allocated_unspent": "remaining_balance",
+            "spent_in_year": "in_year_spend",
+            "secured_not_received": "secured_agreement",
+            "unverified": "gross_allocation",
+        }[pot["status"]]
+        rows.append(
+            f"<tr><td>{html.escape(label)}</td>"
+            f"<td>{html.escape(str(pot['funding_stream']).replace('_', ' '))}</td>"
+            f"<td>{amount_text}</td></tr>"
+        )
+
+    source_bytes = (
+        "<html><body><section id='page-E09000028'><h1>Infrastructure Funding Statement</h1>"
+        "<table id='synthetic-pots-table'><tr><th>Project</th><th>Funding stream</th><th>Amount</th></tr>"
+        + "".join(rows)
+        + "</table></section></body></html>"
+    ).encode("utf-8")
+    digest = hashlib.sha256(source_bytes).hexdigest()
+    local_path = "raw/E09000028/synthetic-ifs-2025-26.html"
+    source_path = raw_dir / "E09000028" / "synthetic-ifs-2025-26.html"
+    source_path.parent.mkdir(parents=True)
+    source_path.write_bytes(source_bytes)
+    record["source_documents"] = [{
+        "url": url,
+        "file_type": "html",
+        "sha256": digest,
+        "local_path": local_path,
+        "doc_role": "main_ifs",
+        "reporting_year": "2025/26",
+    }]
+    manifest = {
+        "E09000028": {
+            "url": url,
+            "final_url": url,
+            "sha256": digest,
+            "local_path": local_path,
+            "file_type": "html",
+            "status": "downloaded",
+            "bytes_written": len(source_bytes),
+        }
+    }
+    (raw_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (parsed_dir / "E09000028.json").write_text(json.dumps(record), encoding="utf-8")
+
+    db_path = tmp_path / "synthetic_southwark.db"
+    build_index(
+        parsed_dir,
+        REPO_ROOT / "config" / "london_lpas.csv",
+        REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json",
+        db_path,
+        raw_dir=raw_dir,
+    )
     golden_path = tmp_path / "southwark_positive_golden.json"
     golden_path.write_text(
-        json.dumps(
-            {
-                "version": "southwark-unquarantined-fixture",
-                "cases": [
-                    {
-                        "id": "L01_southwark_mandela_way_cycle",
-                        "query": "Mandela Way cycle infrastructure Old Kent Road S106",
-                        "borough": "Southwark",
-                        "expected_lpa_code": "E09000028",
-                        "expected_pot_ids": ["E09000028-POT-001"],
-                    },
-                    {
-                        "id": "L02_southwark_ncil_tranche4",
-                        "query": "Fourth Tranche Neighbourhood CIL allocations unspent",
-                        "borough": "Southwark",
-                        "funding_stream": "Neighbourhood_CIL",
-                        "status": "allocated_unspent",
-                        "expected_lpa_code": "E09000028",
-                        "expected_pot_ids": ["E09000028-POT-008"],
-                    },
-                ],
-            }
-        ),
+        json.dumps({
+            "version": "synthetic-southwark-cell-fixture",
+            "cases": [
+                {
+                    "id": "L01_southwark_mandela_way_cycle",
+                    "query": "Mandela Way cycle infrastructure Old Kent Road S106",
+                    "borough": "Southwark",
+                    "expected_lpa_code": "E09000028",
+                    "expected_pot_ids": ["E09000028-POT-001"],
+                },
+                {
+                    "id": "L02_southwark_ncil_tranche4",
+                    "query": "Fourth Tranche Neighbourhood CIL allocations unspent",
+                    "borough": "Southwark",
+                    "funding_stream": "Neighbourhood_CIL",
+                    "status": "allocated_unspent",
+                    "expected_lpa_code": "E09000028",
+                    "expected_pot_ids": ["E09000028-POT-008"],
+                },
+            ],
+        }),
         encoding="utf-8",
     )
-    report = evaluate_retrieval(db_path=db_path, golden_path=golden_path, raw_dir=REPO_ROOT / "raw")
+    report = evaluate_retrieval(db_path=db_path, golden_path=golden_path, raw_dir=raw_dir)
     assert report["all_gates_passed"] is True
     assert report["metrics"]["borough_isolation_precision"] == 1.0
     assert report["metrics"]["citation_completeness"] == 1.0
@@ -1246,10 +1358,10 @@ def test_adversarial_borough_isolation_opdc_lldc_and_unknown(client: TestClient)
     """#36 / #138: MDC acronyms and invalid borough filters must NEVER leak cross-borough pots."""
     opdc = client.post("/api/search", json={"query": "cycling S106", "borough": "OPDC"}).json()
     assert opdc["lpa_code"] == "MDC-OPDC"
-    assert opdc["abstained"] is False
-    assert opdc["headline_quarantined"] is True
-    assert len(opdc["results"]) > 0
-    assert all(r["lpa_code"] == "MDC-OPDC" for r in opdc["results"])
+    assert opdc["abstained"] is True
+    assert opdc["quarantined"] is True
+    assert opdc["results"] == []
+    assert any("POTS_VERIFICATION_FAILED" in flag for flag in opdc["reconciliation_flags"])
 
     lldc = client.post("/api/search", json={"query": "cycling S106", "borough": "LLDC"}).json()
     assert lldc["lpa_code"] == "MDC-LLDC"
@@ -1274,7 +1386,7 @@ def test_adversarial_borough_isolation_opdc_lldc_and_unknown(client: TestClient)
 
 
 def test_quarantine_abstention_croydon_opdc_and_city(client: TestClient) -> None:
-    """Fully quarantined LPAs abstain; headline-quarantined LPAs serve verified pots with caveats."""
+    """Unverified pots abstain while City search keeps independently verified cells."""
     for borough, expected_code in (
         ("Greenwich", "E09000011"), ("Hammersmith and Fulham", "E09000013")
     ):
@@ -1291,16 +1403,25 @@ def test_quarantine_abstention_croydon_opdc_and_city(client: TestClient) -> None
     for borough, expected_code, query in (
         ("Croydon", "E09000008", "unspent S106 transport"),
         ("MDC-OPDC", "MDC-OPDC", "cycling S106"),
-        ("City of London", "E09000001", "unspent S106 transport"),
     ):
         resp = client.post("/api/search", json={"query": query, "borough": borough})
         assert resp.status_code == 200
         body = resp.json()
         assert body["lpa_code"] == expected_code
-        assert body["abstained"] is False
-        assert not body.get("quarantined")
-        assert body["headline_quarantined"] is True
+        assert body["abstained"] is True
+        assert body["quarantined"] is True
+        assert body["results"] == []
         assert len(body.get("reconciliation_flags") or []) >= 1
+        assert any("POTS_VERIFICATION_FAILED" in flag for flag in body["reconciliation_flags"])
+
+    city = client.post(
+        "/api/search", json={"query": "unspent S106 transport", "borough": "City of London"}
+    ).json()
+    assert city["lpa_code"] == "E09000001"
+    assert city["abstained"] is False
+    assert not city.get("quarantined", False)
+    assert city["results"]
+    assert all(result.get("headline_quarantined") is True for result in city["results"])
 
 def test_ambiguous_borough_filter_fails_closed(client: TestClient) -> None:
     resp = client.post("/api/search", json={"query": "cycling S106", "borough": "ham"})
@@ -1490,11 +1611,16 @@ def test_opdc_disputed_period_balances_remain_withheld(tmp_path: Path, monkeypat
     with TestClient(api_main.app) as client:
         boroughs = client.get("/api/boroughs").json()["boroughs"]
         opdc = next(b for b in boroughs if b["lpa_code"] == "MDC-OPDC")
-        assert opdc["quarantined"] is False
+        assert opdc["quarantined"] is True
+        assert opdc["pots_verified_for_search"] is False
+        assert any("POTS_VERIFICATION_FAILED" in flag for flag in opdc["reconciliation_flags"])
         result = client.post(
             "/api/search",
             json={"query": "SSP 2510 SSP 2514 SSP 2530", "borough": "OPDC", "status": "unverified", "top_k": 25},
         ).json()
+        assert result["abstained"] is True
+        assert result["quarantined"] is True
+        assert result["results"] == []
         assert not any(item.get("planning_ref") in disputed for item in result["results"])
 
 def test_councillor_question_draft_spent_secured_and_distance_rounding(status_client: TestClient) -> None:

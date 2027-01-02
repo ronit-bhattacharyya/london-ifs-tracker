@@ -9,11 +9,67 @@ permissions:
   contents: read
 
 jobs:
-  lint-typecheck-test:
+  hydrate-private-raw:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    outputs:
+      raw_available: ${{ steps.hydrate.outputs.raw_available }}
+    steps:
+      # This job reads only the trusted base tree and GCS. It never checks out
+      # or executes pull request code while the read-only cloud identity exists.
+      - name: Checkout trusted base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+
+      - name: Authenticate to Google Cloud (read-only raw bucket SA)
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          vars.GCP_RAW_READER_SA != ''
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RAW_READER_SA }}
+
+      - name: Set up Cloud SDK
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          vars.GCP_RAW_READER_SA != ''
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        with:
+          project_id: london-developer-cash
+
+      - name: Hydrate raw IFS documents from private GCS mirror
+        id: hydrate
+        if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          vars.GCP_RAW_READER_SA != ''
+        run: |
+          gcloud storage cp --recursive --no-clobber \
+            "gs://london-developer-cash-ifs-raw/E09*" \
+            "gs://london-developer-cash-ifs-raw/MDC-*" \
+            raw/ --quiet
+          echo "raw_available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload private raw source artifact
+        if: steps.hydrate.outputs.raw_available == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: private-raw-sources
+          path: raw/
+          if-no-files-found: error
+          retention-days: 1
+
+  lint-typecheck-test:
+    runs-on: ubuntu-latest
+    needs: hydrate-private-raw
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -26,36 +82,20 @@ jobs:
       - name: Install dependencies and QA tools
         run: pip install -r requirements.txt -r requirements-test.txt ruff mypy pytest httpx
 
-      - name: Authenticate to Google Cloud (read-only raw bucket SA)
-        if: >-
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != ''
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+      - name: Download private raw source artifact
+        if: needs.hydrate-private-raw.outputs.raw_available == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RAW_READER_SA }}
+          name: private-raw-sources
+          path: raw/
 
-      - name: Set up Cloud SDK
-        if: >-
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != ''
-        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
-
-      - name: Hydrate raw IFS documents from private GCS mirror (preserving checked-in manifest)
-        if: >-
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != ''
-        run: |
-          gcloud storage cp --recursive --no-clobber \
-            "gs://london-developer-cash-ifs-raw/E09*" \
-            "gs://london-developer-cash-ifs-raw/MDC-*" \
-            raw/ --quiet
+      - name: Require trusted raw artifact for live source gates
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: test "${{ needs.hydrate-private-raw.outputs.raw_available }}" = true
 
       - name: Fetch and verify published-status source documents
-        run: python scripts/fetch_publication_sources.py --parsed-dir parsed --raw-dir raw
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: python scripts/fetch_publication_sources.py --parsed-dir parsed --raw-dir raw --require-local
 
       - name: Verify pinned property-test dependency
         run: python -c "import hypothesis; assert hypothesis.__version__ == '6.179.0'; print(f'Hypothesis {hypothesis.__version__} installed')"
@@ -71,61 +111,24 @@ jobs:
 
       - name: Run offline fixture retrieval regression gate
         run: |
-          python - <<'PY'
-          import csv, hashlib, json, pathlib, shutil, tempfile
-          from scripts.retrieval_engine import build_index
-
-          with tempfile.TemporaryDirectory() as tmp:
-              tmp_path = pathlib.Path(tmp)
-              parsed_dir = tmp_path / "parsed"
-              raw_dir = tmp_path / "raw"
-              shutil.copytree("sample_data/parsed", parsed_dir)
-              with pathlib.Path("config/london_lpas.csv").open(encoding="utf-8", newline="") as fh:
-                  domains = {row["lpa_code"]: row["primary_domain"] for row in csv.DictReader(fh)}
-              manifest = {}
-              for fpath in sorted(parsed_dir.glob("*.json")):
-                  rec = json.loads(fpath.read_text(encoding="utf-8"))
-                  status = rec.get("compliance_status")
-                  if status not in {"published_on_time", "published_late", "published_date_unknown"}:
-                      continue
-                  code = rec["lpa_code"]
-                  domain = domains[code]
-                  url = f"https://{domain}/synthetic-ifs-2025-26.pdf"
-                  local_path = f"raw/{code}/synthetic-ifs-2025-26.pdf"
-                  payload = f"Synthetic {code} 2025/26 Infrastructure Funding Statement".encode()
-                  digest = hashlib.sha256(payload).hexdigest()
-                  dest = raw_dir / code / "synthetic-ifs-2025-26.pdf"
-                  dest.parent.mkdir(parents=True, exist_ok=True)
-                  dest.write_bytes(payload)
-                  rec["source_documents"] = [{
-                      "url": url, "file_type": "pdf", "doc_role": "main_ifs",
-                      "reporting_year": "2025/26", "sha256": digest, "local_path": local_path,
-                  }]
-                  fpath.write_text(json.dumps(rec), encoding="utf-8")
-                  manifest[code] = {
-                      "status": "downloaded", "bytes_written": len(payload),
-                      "url": url, "final_url": url, "sha256": digest,
-                      "local_path": local_path, "file_type": "pdf",
-                  }
-              (raw_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-              build_index(
-                  parsed_dir,
-                  pathlib.Path("config/london_lpas.csv"),
-                  pathlib.Path("config/lcc_danger_hotspots_2026.json"),
-                  pathlib.Path("/tmp/lcc_fixtures.db"),
-                  raw_dir=raw_dir,
-              )
-          PY
+          python scripts/retrieval_engine.py build \
+            --parsed-dir sample_data/parsed \
+            --lpas config/london_lpas.csv \
+            --hotspots config/lcc_danger_hotspots_2026.json \
+            --db /tmp/lcc_fixtures.db \
+            --sample-data-fixture
           python eval/eval_retrieval.py \
             --db /tmp/lcc_fixtures.db \
             --golden eval/golden_queries_fixtures.json \
             --enforce-gates
 
       - name: Run live parsed/ validation & blocking retrieval CI gates
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           python scripts/extract_and_validate.py \
             --parsed-dir parsed \
-            --schema config/ifs_schema.json
+            --schema config/ifs_schema.json \
+            --raw-dir raw
           python scripts/retrieval_engine.py build \
             --parsed-dir parsed \
             --lpas config/london_lpas.csv \

@@ -1,6 +1,6 @@
 {
   "version": "2.0-live-2025-26",
-  "description": "Blocking CI golden evaluation suite over verified live 2025/26 London LPA Infrastructure Funding Statements. (Offline fixture suite preserved in eval/golden_queries_fixtures.json.)",
+  "description": "Blocking CI golden suite for live 2025/26 London LPA statements: searchable records must pass cell verification, and quarantined values retain exact amounts without being published. (Offline fixture suite preserved in eval/golden_queries_fixtures.json.)",
   "cases": [
     {
       "id": "L01_southwark_mandela_way_cycle",
@@ -9,7 +9,12 @@
       "expected_lpa_code": "E09000028",
       "expected_pot_ids": [
         "E09000028-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000028-POT-001": 249900.0
+      }
     },
     {
       "id": "L02_southwark_ncil_tranche4",
@@ -20,7 +25,12 @@
       "expected_lpa_code": "E09000028",
       "expected_pot_ids": [
         "E09000028-POT-008"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000028-POT-008": 3485116.4
+      }
     },
     {
       "id": "L03_wandsworth_bridge_cycleways",
@@ -87,7 +97,12 @@
       "expected_lpa_code": "E09000006",
       "expected_pot_ids": [
         "E09000006-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000006-POT-001": 91764.71
+      }
     },
     {
       "id": "L09_hackney_cycle_and_lldc_s106",
@@ -97,7 +112,12 @@
       "expected_lpa_code": "E09000012",
       "expected_pot_ids": [
         "E09000012-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000012-POT-001": 468200.69
+      }
     },
     {
       "id": "L10_ealing_missing_abstention",
@@ -112,7 +132,12 @@
       "expected_lpa_code": "E09000030",
       "expected_pot_ids": [
         "E09000030-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000030-POT-001": 100000.0
+      }
     },
     {
       "id": "L12_havering_rainham_active_travel",
@@ -123,7 +148,12 @@
       "status": "allocated_unspent",
       "expected_pot_ids": [
         "E09000016-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000016-POT-001": 1143790.84
+      }
     },
     {
       "id": "L13_hounslow_priority_cycle_lanes",
@@ -134,7 +164,12 @@
       "expected_lpa_code": "E09000018",
       "expected_pot_ids": [
         "E09000018-POT-008"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000018-POT-008": 235794.0
+      }
     },
     {
       "id": "L14_rbkc_ncil_cycle_hangars",
@@ -145,7 +180,12 @@
       "status": "allocated_unspent",
       "expected_pot_ids": [
         "E09000020-POT-008"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000020-POT-008": 10200.0
+      }
     },
     {
       "id": "L15_kingston_canbury_contraflow",
@@ -155,7 +195,12 @@
       "expected_lpa_code": "E09000021",
       "expected_pot_ids": [
         "E09000021-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000021-POT-001": 41000.0
+      }
     },
     {
       "id": "L16_waltham_forest_leyton_blackhorse",
@@ -198,7 +243,12 @@
       "expected_lpa_code": "E09000010",
       "expected_pot_ids": [
         "E09000010-POT-003"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000010-POT-003": 37780.53
+      }
     },
     {
       "id": "L21_opdc_alias_cycling_design_s106",
@@ -208,7 +258,12 @@
       "expected_lpa_code": "MDC-OPDC",
       "expected_pot_ids": [
         "MDC-OPDC-POT-013"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "MDC-OPDC-POT-013": 9981.5
+      }
     },
     {
       "id": "L22_croydon_sustainable_transport_s106",
@@ -217,7 +272,12 @@
       "expected_lpa_code": "E09000008",
       "expected_pot_ids": [
         "E09000008-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000008-POT-001": 310462.5
+      }
     },
     {
       "id": "L23_lldc_alias_zero_cross_borough_leak",
@@ -293,7 +353,12 @@
       "expected_lpa_code": "E09000006",
       "expected_pot_ids": [
         "E09000006-POT-011"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000006-POT-011": 569894.03
+      }
     },
     {
       "id": "L31_greenwich_traffic_orders_spent",
@@ -336,7 +401,12 @@
       "expected_lpa_code": "E09000018",
       "expected_pot_ids": [
         "E09000018-POT-003"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000018-POT-003": 100000.0
+      }
     },
     {
       "id": "L35_rbkc_oxford_gardens_hotspot_proximity",
@@ -347,7 +417,12 @@
       "expected_pot_ids": [
         "E09000020-POT-006"
       ],
-      "max_hotspot_dist_m": 900
+      "max_hotspot_dist_m": 900,
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000020-POT-006": 26000.0
+      }
     },
     {
       "id": "L36_greenwich_cycle_training_spent",
@@ -381,7 +456,12 @@
       "expected_lpa_code": "E09000016",
       "expected_pot_ids": [
         "E09000016-POT-006"
-      ]
+      ],
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000016-POT-006": 15480.15
+      }
     },
     {
       "id": "L39_greenwich_gngf_quarantined",
@@ -412,7 +492,12 @@
       "expected_pot_ids": [
         "E09000016-POT-005"
       ],
-      "status": "unverified"
+      "status": "unverified",
+      "expect_abstain": true,
+      "expect_cell_quarantine": true,
+      "expected_amounts_gbp": {
+        "E09000016-POT-005": 20751.9
+      }
     },
     {
       "id": "L42_greenwich_burney_street_s106_quarantine",

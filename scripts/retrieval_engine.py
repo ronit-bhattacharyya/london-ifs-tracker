@@ -328,11 +328,23 @@ def build_index(
     hotspots_json: Path,
     db_path: Path,
     raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
 ) -> dict[str, Any]:
+    fixture_parsed_dir = Path(__file__).resolve().parent.parent / "sample_data" / "parsed"
+    if allow_synthetic_sources and parsed_dir.resolve() != fixture_parsed_dir.resolve():
+        raise ValueError("synthetic source mode is restricted to the checked-in sample_data/parsed fixtures")
     target_path = db_path.parent.resolve() / db_path.name
     _reject_live_database_target(target_path)
     _reject_production_database_filename(target_path)
-    return _build_index_at_path(parsed_dir, lpas_csv, hotspots_json, target_path, raw_dir)
+    return _build_index_at_path(
+        parsed_dir,
+        lpas_csv,
+        hotspots_json,
+        target_path,
+        raw_dir,
+        allow_synthetic_sources=allow_synthetic_sources,
+    )
 
 
 def _normalized_db_path(path: Path) -> str:
@@ -845,6 +857,8 @@ def _build_index_at_path(
     hotspots_json: Path,
     db_path: Path,
     raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
 ) -> dict[str, Any]:
     """Build privately, then publish through the guarded atomic replacement."""
     target_path = db_path.parent.resolve() / db_path.name
@@ -889,7 +903,16 @@ def _build_index_at_path(
                 else (staged_file_info.st_dev, staged_file_info.st_ino)
             )
             init_db(conn)
-            if raw_dir is None:
+            if allow_synthetic_sources and raw_dir is None:
+                summary = _populate_index(
+                    conn, parsed_dir, lpas_csv, hotspots_json, allow_synthetic_sources=True
+                )
+            elif allow_synthetic_sources:
+                summary = _populate_index(
+                    conn, parsed_dir, lpas_csv, hotspots_json, raw_dir,
+                    allow_synthetic_sources=True,
+                )
+            elif raw_dir is None:
                 summary = _populate_index(conn, parsed_dir, lpas_csv, hotspots_json)
             else:
                 summary = _populate_index(conn, parsed_dir, lpas_csv, hotspots_json, raw_dir)
@@ -910,6 +933,8 @@ def _populate_index(
     lpas_csv: Path,
     hotspots_json: Path,
     raw_dir: Path | None = None,
+    *,
+    allow_synthetic_sources: bool = False,
 ) -> dict[str, Any]:
     _guard_builder_connection(conn)
 
@@ -965,9 +990,6 @@ def _populate_index(
     quarantined_lpas = 0
     raw_root = raw_dir or Path(__file__).resolve().parent.parent / "raw"
     raw_manifest = load_manifest(raw_root)
-    fixture_parsed_dir = Path(__file__).resolve().parent.parent / "sample_data" / "parsed"
-    is_sample_fixture_set = parsed_dir.resolve() == fixture_parsed_dir.resolve()
-
     for fpath in sorted(parsed_dir.glob("*.json")):
         parsed_bytes = fpath.read_bytes()
         rec = json.loads(parsed_bytes)
@@ -988,9 +1010,7 @@ def _populate_index(
         status = rec.get("compliance_status")
         if status in {"published_on_time", "published_late", "published_date_unknown"}:
             domain = lpa_registry.get(code, {}).get("primary_domain") or ""
-            if is_sample_fixture_set:
-                # The fixed offline fixture corpus uses synthetic source metadata.
-                # Production parsed records still require manifest and byte verification.
+            if allow_synthetic_sources:
                 main_ifs = next(
                     (doc for doc in docs if isinstance(doc, dict) and doc.get("doc_role") == "main_ifs"),
                     None,
@@ -1647,6 +1667,10 @@ def main() -> int:
     p_build.add_argument("--lpas", required=True, type=Path)
     p_build.add_argument("--hotspots", required=True, type=Path)
     p_build.add_argument("--db", required=True, type=Path)
+    p_build.add_argument(
+        "--sample-data-fixture", action="store_true",
+        help="Build the offline synthetic regression fixture without claiming real raw-source provenance",
+    )
     p_build.add_argument("--raw-dir", default=None, type=Path, help="Optional raw/ directory to verify pots_verified_for_search records")
 
     p_query = sub.add_parser("query", help="Run an intelligent borough search query")
@@ -1658,7 +1682,11 @@ def main() -> int:
 
     args = parser.parse_args()
     if args.cmd == "build":
-        summary = build_index(args.parsed_dir, args.lpas, args.hotspots, args.db, raw_dir=args.raw_dir)
+        summary = build_index(
+            args.parsed_dir, args.lpas, args.hotspots, args.db,
+            allow_synthetic_sources=args.sample_data_fixture,
+            raw_dir=args.raw_dir,
+        )
         print(json.dumps(summary, indent=2))
         return 0
     if args.cmd == "query":

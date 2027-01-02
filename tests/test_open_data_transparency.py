@@ -14,13 +14,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
-def transparency_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def transparency_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder) -> TestClient:
     db_path = tmp_path / "transparency.db"
+    parsed_dir = verified_source_builder["copy_parsed_dir"](REPO_ROOT / "parsed", tmp_path / "parsed")
     build_index(
-        REPO_ROOT / "parsed",
+        parsed_dir,
         REPO_ROOT / "config" / "london_lpas.csv",
         REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json",
         db_path,
+        raw_dir=verified_source_builder["raw_dir"],
     )
     foi_dir = tmp_path / "foi_drafts"
     foi_dir.mkdir()

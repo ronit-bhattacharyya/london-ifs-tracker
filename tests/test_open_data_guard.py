@@ -27,7 +27,11 @@ with (REPO_ROOT / "config" / "london_lpas.csv").open(encoding="utf-8", newline="
 def _clean_html_lpa(raw_dir: Path, lpa_code: str, lpa_name: str, amount: float = 50000.0) -> dict:
     url = f"https://{PRIMARY_DOMAINS[lpa_code]}/{lpa_code}/ifs.html"
     label = f"{lpa_name} Cycle Lane Contribution"
-    content = f"<html><body><p>{label} £{amount:,.2f}</p></body></html>".encode("utf-8")
+    raw_amount = f"£{amount:,.2f}"
+    content = (
+        "<html><body><section id='1'><table id='pot-table'><tr><th>Project</th><th>Amount (£)</th></tr>"
+        f"<tr><td>{label}</td><td>{raw_amount}</td></tr></table></section></body></html>"
+    ).encode("utf-8")
     doc_path = raw_dir / lpa_code / "ifs.html"
     doc_path.parent.mkdir(parents=True, exist_ok=True)
     doc_path.write_bytes(content)
@@ -74,6 +78,9 @@ def _clean_html_lpa(raw_dir: Path, lpa_code: str, lpa_name: str, amount: float =
             "page_number": 1,
             "table_ref": "Unspent Balance Table",
             "verbatim_row_label": label,
+            "table_id": "pot-table",
+            "col_header": "Amount (£)",
+            "raw_cell_text": raw_amount,
         },
     )
     rec["transport_and_active_travel_pots"] = [pot]

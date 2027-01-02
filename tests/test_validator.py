@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -15,12 +16,22 @@ from scripts.extract_and_validate import (
     _amount_appears_on_page,
     _amount_in_pound_million_cell,
     _city_amount_in_cited_row,
+    _expected_funding_stream_for_raw,
+    _expected_measure_for_raw,
     _greenwich_transport_amount_in_prose,
     _richmond_cil_balance_after_placeholders,
     extract_docx_pages_with_table_breaks,
+    main,
     validate_record,
 )
+from scripts.extract_and_validate import validate_record as _validate_record
 from scripts.publication_provenance import is_verified_main_ifs_source
+
+
+def validate_record_without_source_audit(*args: Any, **kwargs: Any) -> tuple[bool, list[str], list[str]]:
+    """Isolate schema/business-rule tests from source audit setup explicitly."""
+    kwargs.setdefault("require_raw_dir", False)
+    return _validate_record(*args, **kwargs)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = json.loads((REPO_ROOT / "config" / "ifs_schema.json").read_text(encoding="utf-8"))
@@ -54,6 +65,16 @@ def use_synthetic_publication_sources(publication_raw_dir: Path, monkeypatch: py
     monkeypatch.setattr(validator_module, "DEFAULT_RAW_DIR", publication_raw_dir)
 
 
+def test_raw_expected_funding_stream_respects_ncil_and_headline_fields() -> None:
+    assert _expected_funding_stream_for_raw({}, "cil.para_1l_iii_retained_in_year_ncil") == "Neighbourhood_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.para_1l_iv_retained_prior_ncil") == "Neighbourhood_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.mayoral_cil_excluded_gbp") == "Mayoral_CIL"
+    assert _expected_funding_stream_for_raw({}, "cil.para_1b_receipts_in_year") == "Borough_CIL"
+    assert _expected_funding_stream_for_raw({}, "s106.para_3f_spent_in_year") == "S106"
+    assert _expected_funding_stream_for_raw({"funding_stream": "S278"}, "pot[0]") == "S278"
+    assert _expected_measure_for_raw("cil.para_1a_demand_notices_issued") == "demand_notices"
+    assert _expected_measure_for_raw("s106.para_3b_received_in_year") == "receipts"
+    assert _expected_measure_for_raw("cil.para_1l_i_retained_in_year_strategic") == "retained"
 @pytest.mark.parametrize(
     ("amount", "page_text"),
     [
@@ -461,8 +482,7 @@ def _money(
         "table_ref": table_ref,
         "verbatim_row_label": label if amount is not None else None,
     }
-    if amount is None:
-        cit["source_url"] = ""
+    cit.update({"source_url": ""} if amount is None else {"table_id": "table1", "col_header": "Amount", "raw_cell_text": f"£{amount:,.2f}"})
     obj: dict[str, Any] = {
         "amount_gbp": amount,
         "reporting_basis": basis if amount is not None else "not_reported",
@@ -512,6 +532,7 @@ def _valid_base_record() -> dict[str, Any]:
             "mayoral_cil_excluded_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
+                **{"table_id": "table1", "col_header": "Amount", "raw_cell_text": "£700,000.00"},
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Mayoral CIL excluded £700,000.00",
             },
@@ -519,6 +540,7 @@ def _valid_base_record() -> dict[str, Any]:
             "total_unspent_borough_cil_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
+                **{"table_id": "table1", "col_header": "Amount", "raw_cell_text": "£1,250,000.00"},
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Total unspent Borough CIL £1,250,000.00",
             },
@@ -543,6 +565,7 @@ def _valid_base_record() -> dict[str, Any]:
                 "citation": {
                     "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                     "page_number": 1,
+                    **{"table_id": "table4", "col_header": "Unspent", "raw_cell_text": "£250,000.00"},
                     "table_ref": "Table 4",
                     "verbatim_row_label": "High Road Segregated Cycleway",
                 },
@@ -579,17 +602,17 @@ def test_incomplete_pot_citation_fails_even_when_quarantined(quarantined: bool) 
 
 def test_published_without_known_date_is_valid_but_cannot_assert_a_date() -> None:
     rec = _unknown_date_record()
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok, errors
 
     rec["publication_date"] = "2026-12-29"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("publication_date" in error for error in errors)
 
     rec["publication_date"] = None
     rec["source_documents"] = []
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("source_documents" in error for error in errors)
 
@@ -602,7 +625,7 @@ def test_published_without_known_date_is_valid_but_cannot_assert_a_date() -> Non
 def test_unknown_publication_date_requires_recorded_provenance(field: str, value: str) -> None:
     rec = _unknown_date_record()
     rec["source_documents"][0][field] = value
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("source_documents" in error for error in errors)
 
@@ -610,29 +633,29 @@ def test_unknown_publication_date_requires_recorded_provenance(field: str, value
 def test_timed_publication_status_requires_date_and_matches_deadline() -> None:
     rec = _valid_base_record()
     rec["publication_date"] = None
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("published_on_time requires an ISO publication_date" in error for error in errors)
 
     rec["publication_date"] = "2027-01-01"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("requires compliance_status published_late" in error for error in errors)
 
     rec["compliance_status"] = "published_late"
     rec["publication_date"] = "2026-12-31"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("requires compliance_status published_on_time" in error for error in errors)
 
     rec["compliance_status"] = "published_on_time"
     rec["publication_date"] = "2026-03-31"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert not ok
     assert any("before the end of reporting year" in error for error in errors)
 
     rec["publication_date"] = "2026-04-01"
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok, errors
 
 
@@ -689,7 +712,7 @@ def test_all_published_statuses_require_present_hash_matched_source_bytes(
     source_path = publication_raw_dir / "E09000033" / "ifs_2025_26.html"
     source_path.unlink()
 
-    ok, errors, _ = validate_record(record, SCHEMA, audit_strict=True, raw_dir=publication_raw_dir)
+    ok, errors, _ = _validate_record(record, SCHEMA, audit_strict=True, raw_dir=publication_raw_dir)
 
     assert not ok
     assert any("local source bytes" in error for error in errors)
@@ -701,14 +724,14 @@ def test_clean_record_and_story_h2_schema_extensions() -> None:
     rec["cil_schedule_2_para_1"]["para_1l_ii_retained_prior_strategic"]["derivation_note"] = (
         "£1,000,000 cumulative - £600,000 in-year = £400,000 prior-only"
     )
-    ok, errs, warns = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, warns = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is True, errs
     assert warns == []
 
     # Invalid source_table_type enum value must be rejected by JSON Schema
     bad = copy.deepcopy(rec)
     bad["transport_and_active_travel_pots"][0]["source_table_type"] = "made_up_table_type"
-    ok_bad, errs_bad, _ = validate_record(bad, SCHEMA, audit_strict=True)
+    ok_bad, errs_bad, _ = validate_record_without_source_audit(bad, SCHEMA, audit_strict=True)
     assert ok_bad is False
     assert any("Schema error" in e for e in errs_bad)
 
@@ -722,12 +745,12 @@ def test_h1_1_catches_issue_34_mcil_4pct_admin_coincidence_and_reg61_cap() -> No
     rec["cil_schedule_2_para_1"]["para_1g_iii_admin_expenses"]["excludes_mayoral_cil"] = True
 
     # MCIL contamination and a statutory admin cap breach must fail the normal CI gate.
-    ok_default, errs_default, warns_default = validate_record(rec, SCHEMA, audit_strict=False)
+    ok_default, errs_default, warns_default = validate_record_without_source_audit(rec, SCHEMA, audit_strict=False)
     assert ok_default is False
     assert any("5% BCIL + 4% MCIL" in e for e in errs_default)
     assert any("exceeds Reg 61 5% cap" in e for e in errs_default)
 
-    ok_strict, errs_strict, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok_strict, errs_strict, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok_strict is False
     assert any("5% BCIL + 4% MCIL" in e for e in errs_strict)
 
@@ -735,9 +758,24 @@ def test_h1_1_catches_issue_34_mcil_4pct_admin_coincidence_and_reg61_cap() -> No
 def test_h1_2_strict_requires_field_level_citations_for_headline_amounts() -> None:
     rec = _valid_base_record()
     rec["cil_schedule_2_para_1"].pop("total_unspent_borough_cil_gbp_citation")
-    ok, errors, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errors, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("total_unspent_borough_cil_gbp" in error and "field-level citation" in error for error in errors)
+
+
+def test_audit_strict_requires_raw_dir_for_source_cell_verification(monkeypatch: pytest.MonkeyPatch) -> None:
+    ok, errors, _ = _validate_record(_valid_base_record(), SCHEMA, audit_strict=True)
+    assert ok is False
+    assert any("audit_strict requires raw_dir" in error for error in errors)
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["extract_and_validate.py", "--parsed-dir", str(REPO_ROOT / "parsed"), "--schema", str(REPO_ROOT / "config" / "ifs_schema.json"), "--audit-strict"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -788,34 +826,55 @@ def test_h1_2_strict_requires_field_level_citations_for_headline_amounts() -> No
 def test_h1_1_statutory_invariants(mutator: Any, expected_substring: str) -> None:
     rec = _valid_base_record()
     mutator(rec)
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any(expected_substring in e for e in errs), errs
 
 
-def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_breaks(tmp_path: Path) -> None:
-    """#35 / #130: --raw-dir verifies SHA-256, verbatim amount presence, editorial brackets & DOCX <w:tbl> breaks."""
+def test_raw_dir_rejects_amounts_missing_from_fixed_source_and_docx_table_breaks(tmp_path: Path) -> None:
+    """A fixed HTML source checks exact cells, SHA-256, editorial brackets, and DOCX page breaks."""
     raw_dir = tmp_path / "raw"
     lpa_raw = raw_dir / "E09000033"
     lpa_raw.mkdir(parents=True, exist_ok=True)
-
-    html_content = (
-        "<html><body>"
-        "<p>Demand notices £1,200,000.00 Total CIL receipts £1,000,000.00 Prior unallocated CIL £200,000.00 "
-        "Mayoral CIL excluded £700,000.00 Total unspent Borough CIL £1,250,000.00</p>"
-        "<p>Total CIL expenditure £300,000.00 CIL receipts whenever collected allocated but not spent during the reported year £500,000.00</p>"
-        "<p>Admin expenses (5%) £50,000.00 Retained strategic in-year £600,000.00 Retained strategic prior years £400,000.00</p>"
-        "<p>Retained NCIL in-year £150,000.00 Retained NCIL prior years £100,000.00</p>"
-        "<p>Secured S106 £2,000,000.00 Received S106 £900,000.00 Prior unallocated S106 £500,000.00</p>"
-        "<p>Total allocated unspent at year-end £1,500,000.00 Spent S106 £400,000.00 Total retained S106 £2,000,000.00</p>"
-        "<p>High Road Segregated Cycleway £250,000.00</p>"
-        "</body></html>"
-    )
+    rec = _valid_base_record()
+    for section_name in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
+        for value in rec[section_name].values():
+            if isinstance(value, dict):
+                citation = value.get("citation", value)
+                if isinstance(citation, dict) and citation.get("page_number") is not None:
+                    citation["page_number"] = "table1"
+    rec["transport_and_active_travel_pots"][0]["citation"]["page_number"] = "table4"
+    # Keep source bytes independent from the record so altered claims cannot rewrite the fixture.
+    rows = [
+        ("Demand notices", "£1,200,000.00"),
+        ("Total CIL receipts", "£1,000,000.00"),
+        ("Borough CIL component", "£1,200,000.00"),
+        ("Borough CIL adjustment", "£500,000.00"),
+        ("Borough CIL derived component", "£375,000.00"),
+        ("NCIL derived component", "£125,000.00"),
+        ("Prior unallocated CIL", "£200,000.00"),
+        ("Total CIL expenditure", "£300,000.00"),
+        ("CIL receipts, whenever collected, allocated but not spent during the reported year", "£500,000.00"),
+        ("Admin expenses (5%)", "£50,000.00"),
+        ("Retained strategic in-year", "£600,000.00"),
+        ("Retained strategic prior years", "£400,000.00"),
+        ("Retained NCIL in-year", "£150,000.00"),
+        ("Retained NCIL prior years", "£100,000.00"),
+        ("Mayoral CIL excluded £700,000.00", "£700,000.00"),
+        ("Total unspent Borough CIL £1,250,000.00", "£1,250,000.00"),
+        ("Secured S106", "£2,000,000.00"),
+        ("Received S106", "£900,000.00"),
+        ("Prior unallocated S106", "£500,000.00"),
+        ("Total allocated unspent at year-end", "£1,500,000.00"),
+        ("Spent S106", "£400,000.00"),
+        ("Total retained S106", "£2,000,000.00"),
+    ]
+    table = "<table id='table1'><tr><th>Row</th><th>Amount</th></tr>" + "".join(f"<tr><td>{label}</td><td>{amount}</td></tr>" for label, amount in rows) + "</table>"
+    html_content = "<html><body>" + table + "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table></body></html>"
     html_file = lpa_raw / "ifs_2025_26.html"
     html_file.write_text(html_content, encoding="utf-8")
     sha = hashlib.sha256(html_file.read_bytes()).hexdigest()
 
-    rec = _valid_base_record()
     source_doc = rec["source_documents"][0]
     source_doc.update(
         url="https://www.westminster.gov.uk/ifs-2025-26.html",
@@ -848,20 +907,74 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
         }
     }
 
-    ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_clean, errs_clean, _ = _validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
+    wrong_measure = copy.deepcopy(rec)
+    demand_notices = wrong_measure["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]
+    demand_notices["amount_gbp"] = 300_000.0
+    demand_notices["citation"].update(
+        verbatim_row_label="Total CIL expenditure", raw_cell_text="£300,000.00"
+    )
+    ok_measure, measure_errors, _ = _validate_record(
+        wrong_measure, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert not ok_measure
+    assert any(
+        "para_1a_demand_notices_issued" in error and "expected_measure='demand_notices'" in error
+        for error in measure_errors
+    ), measure_errors
+    mayoral_html_content = (
+        "<html><body>"
+        + table.replace("<table id='table1'>", "<table id='table1'><caption>Mayoral CIL receipts (£)</caption>")
+        + "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table></body></html>"
+    )
+    html_file.write_text(mayoral_html_content, encoding="utf-8")
+    mayoral_headline = copy.deepcopy(rec)
+    mayoral_sha = hashlib.sha256(html_file.read_bytes()).hexdigest()
+    mayoral_headline["source_documents"][0]["sha256"] = mayoral_sha
+    mayoral_manifest = copy.deepcopy(manifest)
+    mayoral_manifest["E09000033"]["sha256"] = mayoral_sha
+    ok_mayoral, mayoral_errors, _ = _validate_record(
+        mayoral_headline, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=mayoral_manifest
+    )
+    assert ok_mayoral is False
+    assert any("cil.para_1a_demand_notices_issued" in error and "expected_funding_stream='Borough_CIL'" in error for error in mayoral_errors), mayoral_errors
+    assert any(
+        "cil.total_unspent_borough_cil_gbp" in error and "expected_funding_stream='Borough_CIL'" in error
+        for error in mayoral_errors
+    ), mayoral_errors
+    html_file.write_text(html_content, encoding="utf-8")
+    wrong_status_column = copy.deepcopy(rec)
+    wrong_status_pot = wrong_status_column["transport_and_active_travel_pots"][0]
+    wrong_status_pot["status"] = "unallocated"
+    wrong_status_pot["source_table_type"] = "remaining_balance"
+    wrong_status_pot["citation"]["col_header"] = "Spent (£)"
+    ok_status, status_errors, _ = _validate_record(
+        wrong_status_column, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_status is False
+    assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors)
+    ok_status_non_strict, status_errors_non_strict, status_warnings_non_strict = _validate_record(
+        wrong_status_column, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_status_non_strict is False
+    assert any("column header 'Spent (£)' conflicts with reported status='unallocated'" in error for error in status_errors_non_strict)
+    assert not any("column header 'Spent (£)' conflicts" in warning for warning in status_warnings_non_strict)
+    missing = copy.deepcopy(rec)
+    missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"] = {k: v for k, v in missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].items() if k not in {"table_id", "col_header", "raw_cell_text"}}
+    assert any("non-derived amount requires" in error for error in _validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)[1])
 
-    # 1. Unprinted/fabricated figure like Hackney's 3,670,085.96 (#35) fails unless is_derived=True
+    # An unprinted/fabricated amount fails the exact cell check unless it has a valid derivation.
     fab = copy.deepcopy(rec)
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["amount_gbp"] = 3_670_085.96
-    ok_fab, errs_fab, _ = validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_fab, errs_fab, _ = _validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_fab is False
-    assert any("3,670,085.96" in e and "not found verbatim" in e for e in errs_fab)
+    assert any("cell mismatch" in e and "expected £3,670,085.96" in e for e in errs_fab)
 
     # A derived amount must not bypass raw verification with a note lacking arithmetic.
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     fab["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = "Derived from Table 2 allocations minus spend"
-    ok_der, errs_der, _ = validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_der, errs_der, _ = _validate_record(fab, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_der is False
     assert any("explicit, valid arithmetic formula" in e for e in errs_der)
 
@@ -869,23 +982,112 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     derived = copy.deepcopy(rec)
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
     derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
-        "Printed components: £1,000,000.00 - £500,000.00 = £500,000.00"
+        "£1,200,000.00 - £700,000.00 = £500,000.00 (Borough CIL component less Mayoral CIL excluded £700,000.00)"
     )
-    ok_formula, errs_formula, _ = validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
-    assert ok_formula is True, errs_formula
+    source_url = derived["source_documents"][0]["url"]
+    derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_components"] = [
+        {
+            "amount_gbp": 1_200_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£1,200,000.00",
+            },
+        },
+        {
+            "amount_gbp": 700_000.0,
+            "funding_stream": "Mayoral_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Mayoral CIL excluded £700,000.00", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£700,000.00",
+            },
+        },
+    ]
+    # The Borough operand is cell-bound and arithmetic is valid, but the £700,000
+    # operand is explicitly a Mayoral cell and cannot be used in a Borough CIL result.
+    ok_formula, errs_formula, _ = _validate_record(derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    assert ok_formula is False
+    assert any("derived component (£700,000.00) funding_stream 'Mayoral_CIL' is not allowed" in e for e in errs_formula), errs_formula
+
+    ncil_derived = copy.deepcopy(rec)
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["is_derived"] = True
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_note"] = (
+        "£375,000.00 + £125,000.00 = £500,000.00 (Borough CIL derived component plus NCIL derived component)"
+    )
+    ncil_derived["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]["derivation_components"] = [
+        {
+            "amount_gbp": 375_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL derived component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£375,000.00",
+            },
+        },
+        {
+            "amount_gbp": 125_000.0,
+            "funding_stream": "Neighbourhood_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "NCIL derived component", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£125,000.00",
+            },
+        },
+    ]
+    ok_ncil_formula, errs_ncil_formula, _ = _validate_record(
+        ncil_derived, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_ncil_formula is True, errs_ncil_formula
+
+    # An equal-valued Borough CIL adjustment cannot stand in for a different
+    # operand row named by the derivation note.
+    noncanonical = copy.deepcopy(ncil_derived)
+    noncanonical_amount = noncanonical["cil_schedule_2_para_1"]["para_1f_allocated_not_spent"]
+    noncanonical_amount["amount_gbp"] = 1_000_000.0
+    noncanonical_amount["derivation_note"] = (
+        "£500,000.00 + £500,000.00 = £1,000,000.00 "
+        "(Borough CIL derived component plus Borough CIL derived component)"
+    )
+    noncanonical_amount["derivation_components"] = [
+        {
+            "amount_gbp": 500_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL adjustment", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£500,000.00",
+            },
+        },
+        {
+            "amount_gbp": 500_000.0,
+            "funding_stream": "Borough_CIL",
+            "citation": {
+                "source_url": source_url, "page_number": "table1", "table_ref": "Table 1",
+                "verbatim_row_label": "Borough CIL adjustment", "table_id": "table1",
+                "col_header": "Amount", "raw_cell_text": "£500,000.00",
+            },
+        },
+    ]
+    ok_noncanonical, errs_noncanonical, _ = _validate_record(
+        noncanonical, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
+    )
+    assert not ok_noncanonical
+    assert any("citation must bind the stated row" in error for error in errs_noncanonical), errs_noncanonical
 
     # 2. Editorial brackets [...] inside verbatim_row_label are rejected
     ed = copy.deepcopy(rec)
     ed["s106_schedule_2_para_3"]["para_3i_total_retained_end_of_year"]["citation"]["verbatim_row_label"] = (
         "Total retained S106 [NOTE: printed £0.00]"
     )
-    ok_ed, errs_ed, _ = validate_record(ed, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_ed, errs_ed, _ = _validate_record(ed, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_ed is False
     assert any("editorial commentary" in e for e in errs_ed)
 
     # 3. SHA-256 mismatch against manifest.json is caught
     bad_manifest = {"E09000033": {"sha256": "f" * 64, "local_path": "raw/E09000033/ifs_2025_26.html"}}
-    ok_sha, errs_sha, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=bad_manifest)
+    ok_sha, errs_sha, _ = _validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=bad_manifest)
     assert ok_sha is False
     assert any("SHA-256 mismatch vs raw/manifest.json" in e for e in errs_sha)
 
@@ -894,7 +1096,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     wrong_url["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]["citation"]["source_url"] = (
         "https://example.gov.uk/other-document.pdf"
     )
-    ok_url, errs_url, _ = validate_record(wrong_url, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    ok_url, errs_url, _ = _validate_record(wrong_url, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_url is False
     assert any("source_url does not match a verified source document" in error for error in errs_url)
 
@@ -902,7 +1104,7 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     escaped = copy.deepcopy(rec)
     escaped["source_documents"][0]["local_path"] = str(tmp_path / "outside.html")
     Path(escaped["source_documents"][0]["local_path"]).write_text("outside", encoding="utf-8")
-    ok_escape, errs_escape, _ = validate_record(
+    ok_escape, errs_escape, _ = _validate_record(
         escaped, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest
     )
     assert ok_escape is False
@@ -936,7 +1138,7 @@ def test_h1_3_reporting_basis_vs_phrasing_linter() -> None:
         "Of this amount £1,500,000 was not spent during the reported year"
     )
     rec["s106_schedule_2_para_3"]["para_3i_total_retained_end_of_year"]["is_derived"] = True
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("[H1.3] s106.para_3e_allocated_not_spent" in e for e in errs)
     assert any("sums cumulative para_3c" in e for e in errs)
@@ -975,7 +1177,130 @@ def test_h1_4_cross_pot_lifecycle_collision_and_source_table_type() -> None:
             },
         },
     ]
-    ok, errs, _ = validate_record(rec, SCHEMA, audit_strict=True)
+    ok, errs, _ = validate_record_without_source_audit(rec, SCHEMA, audit_strict=True)
     assert ok is False
     assert any("pavement pledge" in e and "both spendable" in e for e in errs), errs
     assert any("source_table_type='gross_allocation'" in e for e in errs), errs
+
+
+def test_unsupported_table_extraction_fails_closed_for_structured_citations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_dir = tmp_path / "raw"
+    source_path = raw_dir / "E09000033" / "unsupported.docx"
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(source_path, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Infrastructure Funding Statement 2025/26</w:t></w:r></w:p>"
+            "</w:body></w:document>",
+        )
+    digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    url = "https://www.westminster.gov.uk/ifs-2025-26.docx"
+    source = {
+        "url": url, "file_type": "docx", "sha256": digest,
+        "local_path": "raw/E09000033/unsupported.docx", "doc_role": "main_ifs",
+        "reporting_year": "2025/26",
+    }
+    manifest = {
+        "E09000033": {
+            **source, "status": "downloaded", "bytes_written": source_path.stat().st_size,
+            "final_url": url,
+        }
+    }
+    record = _valid_base_record()
+    record["source_documents"] = [source]
+
+    def bind_docx_citations(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in list(value.items()):
+                if key == "source_url" and item:
+                    value[key] = url
+                elif key == "page_number" and item is not None:
+                    value[key] = 1
+                else:
+                    bind_docx_citations(item)
+        elif isinstance(value, list):
+            for item in value:
+                bind_docx_citations(item)
+
+    bind_docx_citations(record)
+    monkeypatch.setattr(validator_module, "load_cells_for_document", lambda *args, **kwargs: [])
+    ok_staging, errors_staging, warnings_staging = validator_module.validate_record(
+        record, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert ok_staging is False
+    assert any("no cell for table_id" in error for error in errors_staging)
+    assert not any("no cell for table_id" in warning for warning in warnings_staging)
+    ok_strict, errors_strict, _ = validator_module.validate_record(
+        record, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
+    )
+    assert ok_strict is False
+    assert any("no cell for table_id" in error for error in errors_strict)
+
+    derived = copy.deepcopy(record)
+    derived_amount = derived["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]
+    derived_amount["is_derived"] = True
+    derived_amount["derivation_note"] = "£500,000 + £500,000 = £1,000,000"
+    ok_derived, errors_derived, _ = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert not ok_derived
+    assert any("each derived operand requires one explicit derivation_components citation" in error for error in errors_derived)
+
+    derived["reconciliation_checks"]["needs_human_review"] = True
+    _, errors_quarantined, warnings_quarantined = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert any("each derived operand requires one explicit derivation_components citation" in warning for warning in warnings_quarantined)
+    assert not any("each derived operand requires one explicit derivation_components citation" in error for error in errors_quarantined)
+    _, errors_quarantined_strict, _ = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
+    )
+    assert any("each derived operand requires one explicit derivation_components citation" in error for error in errors_quarantined_strict)
+
+
+def test_complete_cell_citation_with_unknown_unit_scale_fails_non_strict_audit(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    source_path = raw_dir / "E09000033" / "ifs_2025_26.html"
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    content = (
+        b"<html><body><table id='table1'><tr><th>Project</th><th>Amount</th></tr>"
+        b"<tr><td>Demand notices</td><td>1200000</td></tr></table></body></html>"
+    )
+    source_path.write_bytes(content)
+    digest = hashlib.sha256(content).hexdigest()
+    record = _valid_base_record()
+    source = record["source_documents"][0]
+    source.update(sha256=digest, local_path="raw/E09000033/ifs_2025_26.html")
+    manifest = {
+        "E09000033": {
+            **source, "status": "downloaded", "bytes_written": len(content),
+            "final_url": source["url"],
+        }
+    }
+    target_citation = record["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]
+    target_citation.update(
+        source_url=source["url"], page_number="table1", table_id="table1", col_header="Amount",
+        raw_cell_text="1200000", verbatim_row_label="Demand notices",
+    )
+
+    def remove_other_cell_evidence(value: Any) -> None:
+        if isinstance(value, dict):
+            if value is not target_citation:
+                for key in ("table_id", "col_header", "raw_cell_text"):
+                    value.pop(key, None)
+            for child in value.values():
+                remove_other_cell_evidence(child)
+        elif isinstance(value, list):
+            for child in value:
+                remove_other_cell_evidence(child)
+
+    remove_other_cell_evidence(record)
+    ok, errors, warnings = validator_module.validate_record(record, SCHEMA, raw_dir=raw_dir, manifest=manifest)
+    assert not ok, (errors, warnings)
+    assert any(
+        "para_1a_demand_notices_issued" in error and "no exact numeric cell matched" in error
+        for error in errors
+    ), errors
