@@ -383,10 +383,37 @@ def test_table_units_and_layouts_fail_closed() -> None:
     tfl_project = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["TfL transport works", "250"]], "all", "tfl_project"
     )
-    assert table_cells.verify_cell_citation(
+    assert not table_cells.verify_cell_citation(
         250, "TfL transport works", tfl_project, col_header="Amount (£)", table_id="tfl_project",
         expected_funding_stream="Borough_CIL",
     )[0]
+    explicit_borough_tfl_project = table_cells._grid_to_cells(
+        [["Project", "Amount (£)"], ["TfL transport works", "250"]], "all", "explicit_borough_tfl_project",
+        table_context="Borough CIL project schedule",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "TfL transport works", explicit_borough_tfl_project,
+        col_header="Amount (£)", table_id="explicit_borough_tfl_project",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    row_stream_tfl_project = table_cells._grid_to_cells(
+        [["Project", "Funding stream", "Amount (£)"], ["TfL Highways", "S106", "250"]],
+        "all", "row_stream_tfl_project",
+    )
+    assert table_cells.verify_cell_citation(
+        250, "TfL Highways", row_stream_tfl_project,
+        col_header="Amount (£)", table_id="row_stream_tfl_project",
+        expected_funding_stream="S106",
+    )[0]
+    assert not table_cells.verify_cell_citation(
+        250, "TfL Highways", row_stream_tfl_project,
+        col_header="Amount (£)", table_id="row_stream_tfl_project",
+        expected_funding_stream="Borough_CIL",
+    )[0]
+    assert not table_cells._column_semantic_conflict(
+        "Amount (£)", status=None, source_table_type=None, reporting_basis=None,
+        expected_funding_stream="TfL", stream_context="TfL", ambient_context="TfL project funding",
+    )
     mcil_unit_section = table_cells._grid_to_cells(
         [["Project", "Amount (£)"], ["Amounts in GBP – MCIL2", ""], ["Receipts", "250"]],
         "all", "mcil_unit_section",

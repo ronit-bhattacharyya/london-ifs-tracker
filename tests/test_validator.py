@@ -1107,7 +1107,9 @@ def test_h1_4_cross_pot_lifecycle_collision_and_source_table_type() -> None:
     assert any("source_table_type='gross_allocation'" in e for e in errs), errs
 
 
-def test_unsupported_table_extraction_warns_until_strict_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unsupported_table_extraction_fails_closed_for_structured_citations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     raw_dir = tmp_path / "raw"
     source_path = raw_dir / "E09000033" / "unsupported.docx"
     source_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1152,10 +1154,77 @@ def test_unsupported_table_extraction_warns_until_strict_audit(tmp_path: Path, m
     ok_staging, errors_staging, warnings_staging = validator_module.validate_record(
         record, SCHEMA, raw_dir=raw_dir, manifest=manifest
     )
-    assert ok_staging is True, errors_staging
-    assert any("no cell for table_id" in warning for warning in warnings_staging)
+    assert ok_staging is False
+    assert any("no cell for table_id" in error for error in errors_staging)
+    assert not any("no cell for table_id" in warning for warning in warnings_staging)
     ok_strict, errors_strict, _ = validator_module.validate_record(
         record, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
     )
     assert ok_strict is False
     assert any("no cell for table_id" in error for error in errors_strict)
+
+    derived = copy.deepcopy(record)
+    derived_amount = derived["cil_schedule_2_para_1"]["para_1b_receipts_in_year"]
+    derived_amount["is_derived"] = True
+    derived_amount["derivation_note"] = "£500,000 + £500,000 = £1,000,000"
+    ok_derived, errors_derived, _ = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert not ok_derived
+    assert any("derived components have no page-bound table-cell evidence" in error for error in errors_derived)
+
+    derived["reconciliation_checks"]["needs_human_review"] = True
+    _, errors_quarantined, warnings_quarantined = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest
+    )
+    assert any("derived components have no page-bound table-cell evidence" in warning for warning in warnings_quarantined)
+    assert not any("derived components have no page-bound table-cell evidence" in error for error in errors_quarantined)
+    _, errors_quarantined_strict, _ = validator_module.validate_record(
+        derived, SCHEMA, raw_dir=raw_dir, manifest=manifest, audit_strict=True
+    )
+    assert any("derived components have no page-bound table-cell evidence" in error for error in errors_quarantined_strict)
+
+
+def test_complete_cell_citation_with_unknown_unit_scale_fails_non_strict_audit(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    source_path = raw_dir / "E09000033" / "ifs_2025_26.html"
+    source_path.parent.mkdir(parents=True, exist_ok=True)
+    content = (
+        b"<html><body><table id='table1'><tr><th>Project</th><th>Amount</th></tr>"
+        b"<tr><td>Demand notices</td><td>1200000</td></tr></table></body></html>"
+    )
+    source_path.write_bytes(content)
+    digest = hashlib.sha256(content).hexdigest()
+    record = _valid_base_record()
+    source = record["source_documents"][0]
+    source.update(sha256=digest, local_path="raw/E09000033/ifs_2025_26.html")
+    manifest = {
+        "E09000033": {
+            **source, "status": "downloaded", "bytes_written": len(content),
+            "final_url": source["url"],
+        }
+    }
+    target_citation = record["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"]
+    target_citation.update(
+        source_url=source["url"], page_number="table1", table_id="table1", col_header="Amount",
+        raw_cell_text="1200000", verbatim_row_label="Demand notices",
+    )
+
+    def remove_other_cell_evidence(value: Any) -> None:
+        if isinstance(value, dict):
+            if value is not target_citation:
+                for key in ("table_id", "col_header", "raw_cell_text"):
+                    value.pop(key, None)
+            for child in value.values():
+                remove_other_cell_evidence(child)
+        elif isinstance(value, list):
+            for child in value:
+                remove_other_cell_evidence(child)
+
+    remove_other_cell_evidence(record)
+    ok, errors, warnings = validator_module.validate_record(record, SCHEMA, raw_dir=raw_dir, manifest=manifest)
+    assert not ok, (errors, warnings)
+    assert any(
+        "para_1a_demand_notices_issued" in error and "no exact numeric cell matched" in error
+        for error in errors
+    ), errors

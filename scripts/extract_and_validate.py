@@ -903,12 +903,22 @@ def validate_record(
             warnings.append(msg)
 
     def emit_cell_audit(msg: str, *, contradiction: bool = False) -> None:
-        # Unsupported or ambiguous extraction is an audit finding. A concrete
-        # contradiction in a cell claim remains a hard failure in every mode.
+        # Structured cell citations make exact source claims. Missing or
+        # conflicting cells fail closed even when the legacy page audit is
+        # running in warning mode.
         if contradiction:
             errors.append(msg)
         else:
             emit_raw_audit(msg)
+
+    def emit_derived_cell_audit(msg: str) -> None:
+        # Keep already quarantined legacy records visible for review while
+        # preventing an unquarantined derived amount from passing without
+        # page-bound operand cells. Promotion always requires strict mode.
+        if audit_strict or not (data.get("reconciliation_checks") or {}).get("needs_human_review"):
+            errors.append(msg)
+        else:
+            warnings.append(msg)
 
     def block_or_quarantine(msg: str) -> None:
         if (data.get("reconciliation_checks") or {}).get("needs_human_review"):
@@ -1510,24 +1520,24 @@ def validate_record(
 
             if not src_url or pnum in (None, "") or not lbl:
                 msg = f"[H1.2] {path}: raw verification requires source_url, page_number, and verbatim_row_label"
-                if not is_derived and has_any_cell_evidence:
-                    emit_cell_audit(msg)
+                if not is_derived and has_complete_cell_evidence:
+                    emit_cell_audit(msg, contradiction=True)
                 else:
                     emit_raw_audit(msg)
                 return
             doc_entry = pages_by_url.get(_source_url_key(src_url))
             if doc_entry is None:
                 msg = f"[H1.2] {path}: citation source_url does not match a verified source document"
-                if not is_derived and has_any_cell_evidence:
-                    emit_cell_audit(msg)
+                if not is_derived and has_complete_cell_evidence:
+                    emit_cell_audit(msg, contradiction=True)
                 else:
                     emit_raw_audit(msg)
                 return
             ft, page_map = doc_entry
             if not page_map:
                 msg = f"[H1.2] {path}: no extracted text available for cited source document"
-                if not is_derived and has_any_cell_evidence:
-                    emit_cell_audit(msg)
+                if not is_derived and has_complete_cell_evidence:
+                    emit_cell_audit(msg, contradiction=True)
                 else:
                     emit_raw_audit(msg)
                 return
@@ -1613,7 +1623,7 @@ def validate_record(
                     emit_raw_audit(f"[H1.2] {path}: derivation_note result (£{stated_result:,.2f}) does not match amount_gbp (£{float(amt):,.2f})")
                 doc_path = raw_paths_by_url.get(_source_url_key(src_url))
                 if doc_path is None:
-                    emit_raw_audit(f"[H1.2] {path}: derived components require verified local source bytes")
+                    emit_derived_cell_audit(f"[H1.2] {path}: derived components require verified local source bytes")
                 else:
                     if ft == "html" and str(pnum).strip() == bundle_labels_by_url.get(_source_url_key(src_url), ""):
                         component_pages: set[int | str] = {"all"}
@@ -1636,7 +1646,7 @@ def validate_record(
                     if re.search(r"\b(?:ncil|neighbourhood\s+cil)\b", note, re.I):
                         allowed_component_streams.add("Neighbourhood_CIL")
                     if not source_cells:
-                        emit_raw_audit(f"[H1.2] {path}: derived components have no page-bound table-cell evidence")
+                        emit_derived_cell_audit(f"[H1.2] {path}: derived components have no page-bound table-cell evidence")
                     else:
                         for operand in operands:
                             bound_cells = []
@@ -1666,7 +1676,7 @@ def validate_record(
                                     bound_cells.append(cell)
                             if len(bound_cells) != 1:
                                 state = "ambiguous" if bound_cells else "missing"
-                                emit_raw_audit(
+                                emit_derived_cell_audit(
                                     f"[H1.2] {path}: derived component (£{operand:,.2f}) has {state} cell-level funding-stream binding on cited page {pnum}"
                                 )
             elif (
@@ -1709,7 +1719,7 @@ def validate_record(
                 if doc_path is None:
                     msg = f"[H1.2] {path}: structured cell evidence requires verified local source bytes"
                     if raw_dir is not None:
-                        emit_cell_audit(msg)
+                        emit_cell_audit(msg, contradiction=True)
                     else:
                         emit_raw_audit(msg)
                     return
@@ -1732,10 +1742,7 @@ def validate_record(
                     expected_measure=expected_measure,
                 )
                 if not ok_cell:
-                    hard_conflict = cell_msg.startswith((
-                        "column header ", "raw_cell_text mismatch:", "cell mismatch",
-                    ))
-                    emit_cell_audit(f"[H1.2] {path}: {cell_msg}", contradiction=hard_conflict)
+                    emit_cell_audit(f"[H1.2] {path}: {cell_msg}", contradiction=True)
 
         for sec_prefix, sec_obj in (("cil", cil), ("s106", s106)):
             for k, v in sec_obj.items():

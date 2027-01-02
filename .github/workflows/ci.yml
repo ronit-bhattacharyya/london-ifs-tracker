@@ -26,6 +26,8 @@ jobs:
       - name: Install dependencies and QA tools
         run: pip install -r requirements.txt -r requirements-test.txt ruff mypy pytest httpx
 
+      # Fork pull_request jobs never receive private GCS credentials. The trusted
+      # pull_request_target reviewer has read-only access to the same GCS /raw mirror.
       - name: Authenticate to Google Cloud (read-only raw bucket SA)
         if: >-
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&

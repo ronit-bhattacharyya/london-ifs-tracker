@@ -16,6 +16,7 @@ _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|mcil\d?|cro
 _TABLE_PERIOD_RE = re.compile(r"\b(?:19|20)\d{2}(?:\s*[/\-–—]\s*(?:19|20)?\d{2})?\b|\b(?:cumulative|in[\s-]year|year[\s-]to[\s-]date|prior[\s-]year|previous[\s-]year|year\s+ended)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
+_STREAM_COL_RE = re.compile(r"\b(?:funding\s+stream|funding\s+source|stream\s+of\s+funding)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
 _NONMONEY_ROW_RE = re.compile(
     r"\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|dwellings?|homes?|households?|"
@@ -162,6 +163,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             if value and _norm_text(value) not in {_norm_text(p) for p in parts}:
                 parts.append(value)
         headers.append(" ".join(parts))
+    stream_columns = [index for index, header in enumerate(headers) if _STREAM_COL_RE.search(header)]
     rows = rows[first_data_row:]
     boxes = boxes[first_data_row:] if boxes else []
     section_label = " ".join(section_labels)
@@ -172,6 +174,10 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
         first = " ".join(row[0].split()) if row else ""
         if not first:
             return []
+        row_stream_context = " ".join(
+            " ".join(row[index].split()) for index in stream_columns if index < len(row) and row[index].strip()
+        )
+        cell_stream_context = " ".join(filter(None, (stream_context, row_stream_context)))
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             cell_context = table_context
@@ -181,7 +187,7 @@ def _grid_to_cells(rows: list[list[str]], page_number: int | str, table_id: str,
             cells.append(TableCell(
                 page_number, table_id, r_idx, c_idx, row_label, hdr, " ".join(raw.split()), box,
                 _resolve_unit_scale(hdr, raw, unit_context, global_unit_context, conflict_unit_context, row_label),
-                cell_context, stream_context, ambient_context,
+                cell_context, cell_stream_context, ambient_context,
             ))
     return cells
 
@@ -480,16 +486,17 @@ def _column_semantic_conflict(
     has_borough_cil = bool(re.search(r"\bborough\s+cil\b", row_qualifier_context, re.I))
     has_ncil = bool(re.search(r"\b(?:neighbourhood|ncil)\s+cil\b|\bncil\b", row_qualifier_context, re.I))
     has_s278 = bool(re.search(r"\bs\s*278\b", row_qualifier_context, re.I))
+    has_tfl_label = bool(re.search(r"\btfl\b", row_label, re.I))
     has_tfl = bool(
         re.search(r"\btfl(?:\s+(?:cil|levy|pass[\s-]?through|remittance))?\b", qualifier_context, re.I)
         or re.search(r"\btfl\s+(?:cil|levy|pass[\s-]?through|remittance)\b", row_label, re.I)
     )
     stream_conflict = (
-        (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278 or has_tfl))
-        or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278 or has_tfl))
-        or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278 or has_tfl))
-        or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106))
-        or (stream_key == "mayoral cil" and (not has_mayoral or has_borough_cil or has_ncil or has_s106 or has_s278))
+        (stream_key == "s106" and (has_mayoral or has_borough_cil or has_ncil or has_s278 or has_tfl or (has_tfl_label and not has_s106)))
+        or (stream_key == "borough cil" and (has_mayoral or has_ncil or has_s106 or has_s278 or has_tfl or (has_tfl_label and not has_borough_cil)))
+        or (stream_key == "neighbourhood cil" and (has_mayoral or has_borough_cil or has_s106 or has_s278 or has_tfl or (has_tfl_label and not has_ncil)))
+        or (stream_key == "s278" and (has_mayoral or has_borough_cil or has_ncil or has_s106 or has_tfl or (has_tfl_label and not has_s278)))
+        or (stream_key == "mayoral cil" and (not has_mayoral or has_borough_cil or has_ncil or has_s106 or has_s278 or has_tfl or (has_tfl_label and not has_mayoral)))
     )
     ambient_stream_markers = (
         bool(re.search(r"\b(?:mayoral(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line)\b", ambient_context, re.I)),
@@ -505,6 +512,7 @@ def _column_semantic_conflict(
         "borough cil": has_borough_cil,
         "neighbourhood cil": has_ncil,
         "s278": has_s278,
+        "tfl": has_tfl or has_tfl_label,
     }.get(stream_key)
     ambient_context_conflict = bool(stream_key and any(ambient_stream_markers)) and (
         expected_stream_marker is None

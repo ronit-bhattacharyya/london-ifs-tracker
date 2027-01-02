@@ -83,12 +83,16 @@ def test_real_gates_promote_a_synthetic_snapshot(tmp_path: Path) -> None:
                 "spent_in_year": "in_year_spend", "secured_not_received": "secured_agreement",
                 "unverified": "gross_allocation",
             }[pot["status"]]
-            rows.append(f"<tr><td>{html.escape(label)}</td><td>£{float(pot['amount_gbp']):,.2f}</td></tr>")
+            funding_stream = str(pot["funding_stream"]).replace("_", " ")
+            rows.append(
+                f"<tr><td>{html.escape(label)}</td><td>{html.escape(funding_stream)}</td>"
+                f"<td>£{float(pot['amount_gbp']):,.2f}</td></tr>"
+            )
         content = (
             f"<html><body><section id='page-{code}'>"
             f"<h1>Infrastructure Funding Statement</h1>"
             f"<p>Synthetic integration source for {html.escape(record['lpa_name'])}.</p>"
-            "<table id='synthetic-pots-table'><tr><th>Project</th><th>Amount</th></tr>"
+            "<table id='synthetic-pots-table'><tr><th>Project</th><th>Funding stream</th><th>Amount</th></tr>"
             + "".join(rows)
             + "</table></section></body></html>"
         ).encode()
