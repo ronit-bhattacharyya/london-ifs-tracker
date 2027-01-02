@@ -66,12 +66,13 @@ try:
 except ImportError:
     PdfReader = None  # type: ignore[misc,assignment]
 
+BeautifulSoup: Any
 try:
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup as _BeautifulSoup
 except ImportError:
     BeautifulSoup = None
-
-import importlib
+else:
+    BeautifulSoup = _BeautifulSoup
 
 try:
     _ocr = importlib.import_module("scripts.extraction.ocr_pages")
