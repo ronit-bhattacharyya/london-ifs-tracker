@@ -8,7 +8,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from scripts.extraction import table_cells
 
 
-def _write_pdf_table_fixture(path: Path, header: str = "Amount") -> list[table_cells.TableCell]:
+def _write_pdf_table_fixture(path: Path, header: str = "Amount", cell: str = "250.000") -> list[table_cells.TableCell]:
     writer = pypdf.PdfWriter()
     page = writer.add_blank_page(width=300, height=300)
     font = DictionaryObject(
@@ -29,7 +29,9 @@ def _write_pdf_table_fixture(path: Path, header: str = "Amount") -> list[table_c
         b"250 270 m 250 230 l S BT /F1 10 Tf 50 285 Td "
         b"(Amounts in GBP thousands) Tj 0 -30 Td (Project) Tj 100 0 Td ("
         + header.encode("ascii")
-        + b") Tj -100 -20 Td (Cycleway) Tj 100 0 Td (250.000) Tj ET"
+        + b") Tj -100 -20 Td (Cycleway) Tj 100 0 Td ("
+        + cell.encode("ascii")
+        + b") Tj ET"
     )
     page[NameObject("/Contents")] = writer._add_object(stream)
     writer.write(path)
@@ -107,6 +109,13 @@ def test_html_cell_extraction_is_limited_to_the_cited_anchor() -> None:
     assert second[1].unit_scale is None
     assert not table_cells.extract_html_table_cells(html, "missing-page")
     assert not table_cells.extract_html_table_cells(html, "row-one")
+    table_anchor = table_cells.extract_html_table_cells(
+        "<p>Amounts in GBP thousands</p><table id='anchored'><tr><th>Row</th><th>Amount</th></tr>"
+        "<tr><td>Cycleway</td><td>GBP 250</td></tr></table>",
+        "anchored",
+    )
+    assert table_anchor[1].unit_scale is None
+    assert not table_cells.verify_cell_citation(250, "Cycleway", table_anchor, col_header="Amount", table_id="anchored")[0]
 
     nested = table_cells.extract_html_table_cells(
         "<table id='outer'><tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>"
@@ -134,12 +143,14 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Unspent", table_id="scaled")[0]
 
     exact_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250", unit_scale=1000)]
+    nonexact_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250.001", unit_scale=1000)]
     precise_scale_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "1.001", unit_scale=1000)]
     extra_precision_cells = [table_cells.TableCell("all", "scaled", 1, 1, "Cycleway", "Unspent", "250.0000", unit_scale=1000)]
     large_value_cells = [
         table_cells.TableCell("all", "large", 1, 1, "Precise", "Amount (£)", "9007199254740992")
     ]
-    assert not table_cells.verify_cell_citation(250000, "Cycleway", exact_scale_cells, col_header="Unspent", table_id="scaled")[0]
+    assert table_cells.verify_cell_citation(250000, "Cycleway", exact_scale_cells, col_header="Unspent", table_id="scaled")[0]
+    assert not table_cells.verify_cell_citation(250000, "Cycleway", nonexact_scale_cells, col_header="Unspent", table_id="scaled")[0]
     assert table_cells.verify_cell_citation(1001, "Cycleway", precise_scale_cells, col_header="Unspent", table_id="scaled")[0]
     assert table_cells.verify_cell_citation(250000, "Cycleway", extra_precision_cells, col_header="Unspent", table_id="scaled")[0]
     assert not table_cells.verify_cell_citation(
@@ -171,6 +182,7 @@ def test_table_units_and_layouts_fail_closed() -> None:
     section_cases = (
         ([["Row", "Amount (£)"], ["Section", ""], ["Cycleway", "£250"]], "Section / Cycleway", 250),
         ([["Row", "Amount (£)"], ["2024/25", ""], ["Cycleway", "£250"]], "2024/25 / Cycleway", 250),
+        ([["Row", "Amount (£)"], ["Mayoral CIL", ""], ["Cycleway", "£250"]], "Mayoral CIL / Cycleway", 250),
         ([["Row", "Amount (£)"], ["Old", "-"], ["New", "£250"]], "New", 250),
         ([["Row", "Amount"], ["Amounts £000s", ""], ["Cycleway", "250.000"]], "Cycleway", 250000),
     )
@@ -223,6 +235,9 @@ def test_table_units_and_layouts_fail_closed() -> None:
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "No. of CIL schemes"], ["Cycleway", "3"]], "all", "scheme_count", global_unit_context="CIL funding (£)"
+    )[1].unit_scale is None
+    assert table_cells._grid_to_cells(
+        [["Row", "No of CIL receipts"], ["Cycleway", "12"]], "all", "receipt_count", global_unit_context="CIL funding (£)"
     )[1].unit_scale is None
     assert table_cells._grid_to_cells(
         [["Row", "Notes"], ["Cycleway", "250"]], "all", "n", global_unit_context="CIL funding (£)"
@@ -307,4 +322,9 @@ def test_pdf_extraction_does_not_apply_unrelated_page_units_to_a_table(tmp_path:
     assert next(cell for cell in conflicting_scale if cell.col_index == 1).unit_scale is None
     assert not table_cells.verify_cell_citation(
         250, "Cycleway", conflicting_scale, col_header="Amount (GBP)", table_id="pdf_p1_t1"
+    )[0]
+    currency_cell = _write_pdf_table_fixture(tmp_path / "table_cells_currency_conflict.pdf", "Amount", "GBP 250")
+    assert next(cell for cell in currency_cell if cell.col_index == 1).unit_scale is None
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", currency_cell, col_header="Amount", table_id="pdf_p1_t1"
     )[0]

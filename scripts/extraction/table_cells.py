@@ -12,7 +12,7 @@ _THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]
 _MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
-_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.\s*(?:of\b)?", re.I)
+_NONMONEY_HDR_RE = re.compile(r"%|\b(?:number|count|qty|quantity|applications?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\.?\s*(?:of\b)?", re.I)
 _NUM_INT_RE = r"(?:\d+|\d{1,3}(?:,\d{3})+)"
 _UNIT_ROW_RE = re.compile(r"^\s*(?:(?:all\s+)?(?:amount|value|figure)s?\b|(?:in\s+)?(?:£|gbp)\b)", re.I)
 
@@ -30,7 +30,7 @@ class TableCell:
     unit_scale: float | None = 1.0
 
 
-def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> Decimal | None:
+def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None, allow_any_decimal: bool = False) -> Decimal | None:
     cleaned = " ".join(str(raw_text or "").split())
     if cleaned.lower() == "nil":
         return Decimal(0)
@@ -44,13 +44,18 @@ def parse_cell_amount(raw_text: str, *, decimal_places: int | None = None) -> De
         negative, norm = True, stripped[1:].strip()
     else:
         norm = stripped
-    pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places},}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
+    if allow_any_decimal:
+        pat = rf"{_NUM_INT_RE}(?:\.\d+)?"
+    else:
+        pat = rf"{_NUM_INT_RE}\.\d{{{decimal_places},}}" if decimal_places is not None else rf"{_NUM_INT_RE}(?:\.\d{{1,2}})?"
     return ((-1 if negative else 1) * Decimal(norm.replace(",", ""))) if re.fullmatch(pat, norm) else None
 
 
 def _resolve_unit_scale(hdr: str, raw: str, unit_context: str, global_ctx: str, conflict_context: str = "") -> float | None:
     context = global_ctx + " " + unit_context
-    conflicting_units = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
+    page_scale_conflict = _CURRENCY_RE.search(conflict_context) and _THOUSANDS_RE.search(conflict_context) and _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(hdr + " " + context)
+    header_scale_conflict = _CURRENCY_RE.search(hdr) and not _THOUSANDS_RE.search(hdr) and _THOUSANDS_RE.search(context + " " + conflict_context)
+    conflicting_units = page_scale_conflict or header_scale_conflict
     if _NONMONEY_HDR_RE.search(hdr) or _MILLIONS_RE.search(hdr + " " + context) or conflicting_units:
         return None
     return 1000.0 if _THOUSANDS_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _THOUSANDS_RE.search(context) else 1.0 if _CURRENCY_RE.search(hdr) or _MONEY_HDR_RE.search(hdr) and _CURRENCY_RE.search(context) or _CURRENCY_RE.search(raw) and not _THOUSANDS_RE.search(context) else None
@@ -188,8 +193,10 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         prev = tbl.previous_sibling
         while isinstance(prev, NavigableString) and not str(prev).strip():
             prev = prev.previous_sibling
-        unit_context = prev.get_text(" ", strip=True) if allow_adjacent_context and isinstance(prev, Tag) and prev.name in {"p", "h1", "h2", "h3"} else ""
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx))
+        adjacent_context = prev.get_text(" ", strip=True) if isinstance(prev, Tag) and prev.name in {"p", "h1", "h2", "h3"} else ""
+        unit_context = adjacent_context if allow_adjacent_context else ""
+        conflict_context = adjacent_context if not allow_adjacent_context else ""
+        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx, conflict_unit_context=conflict_context))
     return out
 
 
@@ -208,7 +215,7 @@ def verify_cell_citation(amount_gbp: int | float, row_label: str, cells: list[Ta
     cell = cands[0]
     if raw_cell_text is not None and _norm_text(cell.raw_cell_text) != _norm_text(raw_cell_text):
         return False, cell, f"raw_cell_text mismatch: expected {raw_cell_text!r}, got {cell.raw_cell_text!r}"
-    parsed = parse_cell_amount(cell.raw_cell_text, decimal_places=3 if cell.unit_scale == 1000 else None)
+    parsed = parse_cell_amount(cell.raw_cell_text, allow_any_decimal=cell.unit_scale == 1000)
     if parsed is None or cell.unit_scale is None:
         return False, None, f"no exact numeric cell matched row_label='{row_label}'"
     drift = abs(parsed * Decimal(str(cell.unit_scale)) - Decimal(str(amount_gbp)))
