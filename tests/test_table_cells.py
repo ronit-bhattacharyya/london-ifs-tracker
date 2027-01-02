@@ -1,16 +1,10 @@
 """Regression tests for Layer 4/6 table cell extraction & citation verification."""
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 
 from docx import Document
-from scripts.extract_and_validate import validate_record
 from scripts.extraction import table_cells
-from tests.test_validator import _valid_base_record
-
-SCHEMA = json.loads(Path("config/ifs_schema.json").read_text(encoding="utf-8"))
 
 
 def test_parse_cell_amount_variants() -> None:
@@ -36,6 +30,21 @@ def test_html_and_multipage_cells() -> None:
     assert not table_cells.verify_cell_citation(0.0, "Unknown", [table_cells.TableCell(1, "t", 1, 1, "Unknown", "Balance", raw) for raw in ("N/A", "-")], col_header="Balance", table_id="t")[0]
 
 
+def test_units_ambiguous_headers_and_merged_titles() -> None:
+    html = "<p>All values are £000s</p><table id='scaled'><tr><th>Project</th><th>Unspent (£000s)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
+    cells = table_cells.extract_html_table_cells(html)
+    assert table_cells.verify_cell_citation(250000, "Cycleway", cells, col_header="Unspent (£000s)", table_id="scaled")[0]
+    assert not table_cells.verify_cell_citation(250, "Cycleway", cells, col_header="Unspent (£000s)", table_id="scaled")[0]
+    contextual = table_cells.extract_html_table_cells(html.replace("Unspent (£000s)", "Unspent"))
+    assert not table_cells.verify_cell_citation(250000, "Cycleway", contextual, col_header="Unspent", table_id="scaled")[0]
+    ambiguous = table_cells.extract_html_table_cells("<table><tr><th>Project</th><th>Balance</th></tr><tr><th></th><th>Unspent</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>")
+    assert not ambiguous
+    merged = table_cells.extract_html_table_cells("<table id='title'><tr><th colspan='2'>Cycle Fund</th></tr><tr><th>Project</th><th>Unspent</th></tr><tr><td>Cycleway</td><td>£250</td></tr></table>")
+    assert table_cells.verify_cell_citation(250, "Cycleway", merged, col_header="Unspent", table_id="title")[0]
+    assert not table_cells.extract_html_table_cells("<table><tr><th colspan='2'>Project / Unspent</th></tr><tr><td>Cycleway</td><td>£250</td></tr></table>")
+    assert not table_cells.extract_html_table_cells("<table><tr><th>Project</th><th>Balance</th><th>Balance</th></tr><tr><td>Cycleway</td><td>£250</td><td>£250</td></tr></table>")
+
+
 def test_docx_table_and_drift(tmp_path: Path) -> None:
     p = tmp_path / "ifs.docx"
     doc = Document()
@@ -51,27 +60,3 @@ def test_docx_table_and_drift(tmp_path: Path) -> None:
     assert not table_cells.verify_cell_citation(125001.0, "Strategic CIL Cycling", cells, col_header="Retained Balance", table_id="docx_t1")[0]
 
 
-def test_validate_record_cell_level(tmp_path: Path) -> None:
-    raw = tmp_path / "raw" / "E09000099"
-    raw.mkdir(parents=True)
-    hf = raw / "ifs_2025_26.html"
-    hf.write_text("<table id='t1'><tr><th>Item</th><th>Retained</th><th>Receipts</th></tr><tr><td>Cycleway Fund</td><td>£50,000.00</td><td>£90,000.00</td></tr></table>", encoding="utf-8")
-    rec = _valid_base_record()
-    rec["source_documents"][0]["sha256"] = hashlib.sha256(hf.read_bytes()).hexdigest()
-    for sec in ("cil_schedule_2_para_1", "s106_schedule_2_para_3"):
-        for v in rec[sec].values():
-            if isinstance(v, dict) and "amount_gbp" in v:
-                v.update({"amount_gbp": None, "reporting_basis": "not_reported", "excludes_mayoral_cil": None})
-                v["citation"].update({"source_url": "", "page_number": None, "verbatim_row_label": None})
-    rec["cil_schedule_2_para_1"]["mayoral_cil_excluded_gbp"] = None
-    rec["cil_schedule_2_para_1"]["total_unspent_borough_cil_gbp"] = None
-    rec["transport_and_active_travel_pots"] = [{"funding_stream": "Borough_CIL", "category": "cycling_active_travel", "status": "allocated_unspent", "amount_gbp": 50000.0, "description": "Cycleway Fund", "source_table_type": "remaining_balance", "citation": {"source_url": rec["source_documents"][0]["url"], "page_number": "all", "table_id": "t1", "col_header": "Retained", "verbatim_row_label": "Cycleway Fund", "raw_cell_text": "£50,000.00"}}]
-    ok, errs, warns = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
-    assert ok and not errs and not warns, (errs, warns)
-    bad = json.loads(json.dumps(rec))
-    bad["transport_and_active_travel_pots"][0]["citation"]["raw_cell_text"] = "£90,000.00"
-    ok_raw, errs_raw, _ = validate_record(bad, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
-    assert not ok_raw and any("no cells matched" in e for e in errs_raw), errs_raw
-    bad["transport_and_active_travel_pots"][0]["citation"] = {"source_url": rec["source_documents"][0]["url"], "page_number": "all", "verbatim_row_label": "Cycleway Fund", "raw_cell_text": "£50,000.00"}
-    ok_only, errs_only, _ = validate_record(bad, SCHEMA, audit_strict=True, raw_dir=tmp_path / "raw")
-    assert not ok_only and any("table-backed amount requires" in e for e in errs_only), errs_only

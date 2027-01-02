@@ -8,6 +8,7 @@ from typing import Any
 
 NIL_TOKENS = frozenset({"nil"})
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*['’]?\s*0{3}(?:['’]?s)?\b|\bthousands?\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class TableCell:
     col_header: str
     raw_cell_text: str
     bbox: tuple[float, ...] | None = None
+    unit_scale: float | None = 1.0
 
 
 def parse_cell_amount(raw_text: str) -> float | None:
@@ -52,20 +54,27 @@ def parse_cell_amount(raw_text: str) -> float | None:
 def _grid_to_cells(
     rows: list[list[str]], page_number: int | str, table_id: str,
     bboxes: list[list[tuple[float, ...] | None]] | None = None,
+    unit_context: str = "",
 ) -> list[TableCell]:
     if not rows:
         return []
     headers = [re.sub(r"\s+", " ", c).strip() for c in rows[0]]
+    if len(rows) > 1 and not any(parse_cell_amount(c) is not None for c in rows[1][1:]):
+        return []
+    named = [_norm_text(h) for h in headers if h.strip()]
+    if len(named) != len(set(named)):
+        return []
+    unit_scale = 1000.0 if _THOUSANDS_RE.search(" ".join(headers)) else None if _THOUSANDS_RE.search(unit_context) else 1.0
     cells: list[TableCell] = []
     for r_idx, row in enumerate(rows[1:], start=1):
         first = re.sub(r"\s+", " ", row[0]).strip() if row else ""
         if not first:
-            continue
+            return []
         row_label = first
         for c_idx, raw in enumerate(row):
             hdr = headers[c_idx] if c_idx < len(headers) else f"col_{c_idx}"
             box = bboxes[r_idx][c_idx] if bboxes and r_idx < len(bboxes) and c_idx < len(bboxes[r_idx]) else None
-            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, re.sub(r"\s+", " ", raw).strip(), box))
+            cells.append(TableCell(page_number, table_id, r_idx, c_idx, row_label, hdr, re.sub(r"\s+", " ", raw).strip(), box, unit_scale))
     return cells
 
 
@@ -82,7 +91,7 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
             for t_idx, tbl in enumerate(page.find_tables()):
                 rows = [[str(c or "") for c in r] for r in (tbl.extract() or [])]
                 boxes: list[list[tuple[float, ...] | None]] = [[tuple(float(v) for v in c) if c else None for c in r.cells] for r in tbl.rows]
-                out.extend(_grid_to_cells(rows, pno, f"pdf_p{pno}_t{t_idx + 1}", boxes))
+                out.extend(_grid_to_cells(rows, pno, f"pdf_p{pno}_t{t_idx + 1}", boxes, page.extract_text() or ""))
     return out
 
 
@@ -92,7 +101,7 @@ def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
     doc = Document(str(file_path))
     return [
         c for t_idx, tbl in enumerate(doc.tables)
-        for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], "all", f"docx_t{t_idx + 1}")
+        for c in _grid_to_cells([[cell.text for cell in row.cells] for row in tbl.rows], "all", f"docx_t{t_idx + 1}", unit_context=" ".join(p.text for p in doc.paragraphs))
     ]
 
 
@@ -102,11 +111,28 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
     soup = BeautifulSoup(html_text, "html.parser")
     out: list[TableCell] = []
     for t_idx, tbl in enumerate(soup.find_all("table")):
-        if any(c.get("colspan", "1") != "1" or c.get("rowspan", "1") != "1" for c in tbl.find_all(["th", "td"])):
-            continue
-        rows = [[c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])] for tr in tbl.find_all("tr")]
-        rows = [r for r in rows if r]
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}")))
+        trs = tbl.find_all("tr")
+        rows: list[list[str]] = []
+        header_rows = 0
+        for idx, tr in enumerate(trs):
+            cols = tr.find_all(["th", "td"], recursive=False)
+            if not cols:
+                continue
+            spanned = any(c.get("colspan", "1") != "1" or c.get("rowspan", "1") != "1" for c in cols)
+            if spanned:
+                next_cells: list[Any] = next((r.find_all(["th", "td"], recursive=False) for r in trs[idx + 1:] if r.find_all(["th", "td"], recursive=False)), [])
+                title = not rows and len(cols) == 1 and cols[0].get("colspan", "1") != "1" and cols[0].get("rowspan", "1") == "1" and any(c.name == "th" for c in next_cells)
+                if title:
+                    continue
+                rows = []
+                break
+            if any(c.name == "th" for c in cols) and (header_rows := header_rows + 1) > 1:
+                rows = []
+                break
+            rows.append([c.get_text(" ", strip=True) for c in cols])
+        prev = tbl.find_previous(["p", "h1", "h2", "h3"])
+        context = prev.get_text(" ", strip=True) if prev else ""
+        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=context))
     return out
 
 
@@ -130,9 +156,9 @@ def verify_cell_citation(
         if _norm_text(row_label) != _norm_text(cell.row_label):
             continue
         parsed = parse_cell_amount(cell.raw_cell_text)
-        if parsed is None:
+        if parsed is None or cell.unit_scale is None:
             continue
-        drift = abs(parsed - amount_gbp)
+        drift = abs(parsed * cell.unit_scale - amount_gbp)
         if drift == 0:
             return True, cell, "matched"
         if best is None or drift < best[0]:
@@ -156,4 +182,4 @@ def load_cells_for_document(file_path: Path, file_type: str, pages: list[int] | 
 
 
 def cell_provenance_dict(cell: TableCell) -> dict[str, Any]:
-    return {"page_number": cell.page_number, "table_id": cell.table_id, "row_label": cell.row_label, "col_header": cell.col_header, "raw_cell_text": cell.raw_cell_text}
+    return {"page_number": cell.page_number, "table_id": cell.table_id, "row_label": cell.row_label, "col_header": cell.col_header, "raw_cell_text": cell.raw_cell_text, "unit_scale": cell.unit_scale}

@@ -65,6 +65,8 @@ def _money(
     }
     if amount is None:
         cit["source_url"] = ""
+    else:
+        cit.update(table_id="table1", col_header="Amount", raw_cell_text=f"£{amount:,.2f}")
     obj: dict[str, Any] = {
         "amount_gbp": amount,
         "reporting_basis": basis if amount is not None else "not_reported",
@@ -114,6 +116,9 @@ def _valid_base_record() -> dict[str, Any]:
             "mayoral_cil_excluded_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
+                "table_id": "table1",
+                "col_header": "Amount",
+                "raw_cell_text": "£700,000.00",
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Mayoral CIL excluded £700,000.00",
             },
@@ -121,6 +126,9 @@ def _valid_base_record() -> dict[str, Any]:
             "total_unspent_borough_cil_gbp_citation": {
                 "source_url": "https://example.gov.uk/ifs-2025-26.pdf",
                 "page_number": 1,
+                "table_id": "table1",
+                "col_header": "Amount",
+                "raw_cell_text": "£1,250,000.00",
                 "table_ref": "Table 1",
                 "verbatim_row_label": "Total unspent Borough CIL £1,250,000.00",
             },
@@ -393,24 +401,15 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
     raw_dir = tmp_path / "raw"
     lpa_raw = raw_dir / "E09000033"
     lpa_raw.mkdir(parents=True, exist_ok=True)
-
-    html_content = (
-        "<html><body>"
-        "<p>Demand notices £1,200,000.00 Total CIL receipts £1,000,000.00 Prior unallocated CIL £200,000.00 "
-        "Mayoral CIL excluded £700,000.00 Total unspent Borough CIL £1,250,000.00</p>"
-        "<p>Total CIL expenditure £300,000.00 CIL receipts whenever collected allocated but not spent during the reported year £500,000.00</p>"
-        "<p>Admin expenses (5%) £50,000.00 Retained strategic in-year £600,000.00 Retained strategic prior years £400,000.00</p>"
-        "<p>Retained NCIL in-year £150,000.00 Retained NCIL prior years £100,000.00</p>"
-        "<p>Secured S106 £2,000,000.00 Received S106 £900,000.00 Prior unallocated S106 £500,000.00</p>"
-        "<p>Total allocated unspent at year-end £1,500,000.00 Spent S106 £400,000.00 Total retained S106 £2,000,000.00</p>"
-        "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table>"
-        "</body></html>"
-    )
+    rec = _valid_base_record()
+    rows = [(v["citation"]["verbatim_row_label"], v["citation"]["raw_cell_text"]) for sec in ("cil_schedule_2_para_1", "s106_schedule_2_para_3") for v in rec[sec].values() if isinstance(v, dict) and v.get("amount_gbp") is not None]
+    rows += [(rec["cil_schedule_2_para_1"][key + "_citation"]["verbatim_row_label"], rec["cil_schedule_2_para_1"][key + "_citation"]["raw_cell_text"]) for key in ("mayoral_cil_excluded_gbp", "total_unspent_borough_cil_gbp")]
+    table = "<table id='table1'><tr><th>Row</th><th>Amount</th></tr>" + "".join(f"<tr><td>{label}</td><td>{amount}</td></tr>" for label, amount in rows) + "</table>"
+    html_content = "<html><body>" + table + "<table id='table4'><tr><th>Project</th><th>Unspent</th></tr><tr><td>High Road Segregated Cycleway</td><td>£250,000.00</td></tr></table></body></html>"
     html_file = lpa_raw / "ifs_2025_26.html"
     html_file.write_text(html_content, encoding="utf-8")
     sha = hashlib.sha256(html_file.read_bytes()).hexdigest()
 
-    rec = _valid_base_record()
     source_doc = rec["source_documents"][0]
     source_doc.update(
         url="https://www.westminster.gov.uk/ifs-2025-26.html",
@@ -445,6 +444,11 @@ def test_h1_2_raw_dir_catches_fabricated_hackney_35_sha_mismatch_and_docx_table_
 
     ok_clean, errs_clean, _ = validate_record(rec, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
     assert ok_clean is True, errs_clean
+    missing = copy.deepcopy(rec)
+    for key in ("table_id", "col_header", "raw_cell_text"):
+        missing["cil_schedule_2_para_1"]["para_1a_demand_notices_issued"]["citation"].pop(key)
+    ok_missing, errs_missing, _ = validate_record(missing, SCHEMA, audit_strict=True, raw_dir=raw_dir, manifest=manifest)
+    assert not ok_missing and any("non-derived amount requires" in error for error in errs_missing)
 
     # 1. Unprinted/fabricated figure like Hackney's 3,670,085.96 (#35) fails unless is_derived=True
     fab = copy.deepcopy(rec)

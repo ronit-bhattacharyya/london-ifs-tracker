@@ -1364,8 +1364,8 @@ def validate_record(
                     )
 
             col_hdr, table_id, raw_cell_text = (cit.get(k) for k in ("col_header", "table_id", "raw_cell_text"))
-            if not is_derived and obj.get("source_table_type") not in (None, "narrative_example") and not all(cit.get(k) for k in ("table_id", "col_header", "raw_cell_text")):
-                emit_audit(f"[H1.2] {path}: table-backed amount requires table_id, col_header, and raw_cell_text")
+            if not is_derived and not all(cit.get(k) for k in ("table_id", "col_header", "raw_cell_text")):
+                emit_audit(f"[H1.2] {path}: non-derived amount requires table_id, col_header, and raw_cell_text")
             if not is_derived and any(cit.get(k) is not None for k in ("col_header", "table_id", "raw_cell_text")):
                 doc_path = raw_paths_by_url.get(_source_url_key(src_url))
                 if doc_path is not None:
