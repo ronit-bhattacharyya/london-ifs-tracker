@@ -120,16 +120,28 @@ def test_strict_raw_audit_checks_the_quoted_sentence(tmp_path: Path, sentence: s
 
 def test_strict_raw_audit_accepts_exact_prose_only_strategic_remainder(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
-    document = raw / "E09000099" / "ifs.html"
+    document = raw / "E09000033" / "ifs_2025_26.html"
     document.parent.mkdir(parents=True)
     content = f"<html><body>{LABEL}.</body></html>".encode()
     document.write_bytes(content)
     record = _rec()
-    record["source_documents"][0]["sha256"] = hashlib.sha256(content).hexdigest()
+    digest = hashlib.sha256(content).hexdigest()
+    record["source_documents"][0]["sha256"] = digest
     field = record["cil_schedule_2_para_1"]["para_1l_i_retained_in_year_strategic"]
     field["amount_gbp"] = 49_202.78
     field["citation"]["verbatim_row_label"] = LABEL
+    manifest = {
+        "E09000033": {
+            "status": "downloaded",
+            "bytes_written": len(content),
+            "url": URL,
+            "final_url": URL,
+            "sha256": digest,
+            "local_path": "raw/E09000033/ifs_2025_26.html",
+            "file_type": "html",
+        }
+    }
     _, errors, _ = validate_record(
-        record, raw_dir=raw, manifest={"E09000099": record["source_documents"][0]}, audit_strict=True
+        record, raw_dir=raw, manifest=manifest, audit_strict=True
     )
     assert not any("cil.para_1l_i_retained_in_year_strategic" in error for error in errors), errors

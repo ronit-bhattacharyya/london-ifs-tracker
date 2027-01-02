@@ -23,14 +23,18 @@ def _sample_parsed_dir(tmp_path: Path, verified_source_builder) -> Path:
 
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+def client(tmp_path_factory: pytest.TempPathFactory, verified_source_builder) -> TestClient:
     """Build an isolated SQLite index in a temp dir so data/lcc_search.db is never mutated."""
     tmp_db = tmp_path_factory.mktemp("lcc_api_test") / "lcc_search.test.db"
+    parsed_dir = verified_source_builder["copy_parsed_dir"](
+        REPO_ROOT / "parsed", tmp_path_factory.mktemp("lcc_api_parsed") / "parsed"
+    )
     build_index(
-        parsed_dir=REPO_ROOT / "parsed",
+        parsed_dir=parsed_dir,
         lpas_csv=REPO_ROOT / "config" / "london_lpas.csv",
         hotspots_json=REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json",
         db_path=tmp_db,
+        raw_dir=verified_source_builder["raw_dir"],
     )
     orig_db_path = api_main.DB_PATH
     api_main.DB_PATH = tmp_db
@@ -136,7 +140,7 @@ def test_health(client: TestClient) -> None:
 
 
 def test_unknown_publication_date_counts_as_published_and_can_be_quarantined(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder
 ) -> None:
     parsed = tmp_path / "parsed"
     parsed.mkdir()
@@ -148,9 +152,14 @@ def test_unknown_publication_date_counts_as_published_and_can_be_quarantined(
     record["source_documents"] = [main_ifs]
     record["reconciliation_checks"]["needs_human_review"] = True
     record["reconciliation_checks"]["flags"] = ["Source requires reconciliation"]
+    verified_source_builder["attach"](record)
     (parsed / "E09000033.json").write_text(json.dumps(record), encoding="utf-8")
     db = tmp_path / "test.db"
-    build_index(parsed, REPO_ROOT / "config" / "london_lpas.csv", REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db)
+    build_index(
+        parsed, REPO_ROOT / "config" / "london_lpas.csv",
+        REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db,
+        raw_dir=verified_source_builder["raw_dir"],
+    )
     monkeypatch.setattr(api_main, "DB_PATH", db)
     test_client = TestClient(api_main.app)
 
@@ -298,10 +307,9 @@ def test_search_southwark_and_councillor_draft(client: TestClient) -> None:
     assert "When is delivery planned" in draft
 
 
-def test_southwark_positive_retrieval_when_unquarantined_and_renumbered_ids(tmp_path: Path) -> None:
+def test_southwark_positive_retrieval_when_unquarantined_and_renumbered_ids(tmp_path: Path, verified_source_builder) -> None:
     """Run the full gated retrieval evaluator on a full 35-LPA corpus with only Southwark's quarantine overridden."""
-    parsed_copy = tmp_path / "parsed"
-    shutil.copytree(REPO_ROOT / "parsed", parsed_copy)
+    parsed_copy = verified_source_builder["copy_parsed_dir"](REPO_ROOT / "parsed", tmp_path / "parsed")
     sw = json.loads((parsed_copy / "E09000028.json").read_text(encoding="utf-8"))
     sw["reconciliation_checks"]["needs_human_review"] = False
     (parsed_copy / "E09000028.json").write_text(json.dumps(sw), encoding="utf-8")
@@ -312,6 +320,7 @@ def test_southwark_positive_retrieval_when_unquarantined_and_renumbered_ids(tmp_
         lpas_csv=REPO_ROOT / "config" / "london_lpas.csv",
         hotspots_json=REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json",
         db_path=db_path,
+        raw_dir=verified_source_builder["raw_dir"],
     )
 
     # Directly verify all indexed Southwark rows without ranking or filters
@@ -446,18 +455,24 @@ def test_unverified_pots_are_hidden_by_default_and_labeled_when_requested(client
     assert not any(result["lpa_code"] in {"E09000002", "E09000004", "E09000008", "E09000011", "E09000013", "E09000021", "E09000028", "MDC-OPDC"} for result in unscoped["results"])
 
 
-def test_unverified_review_queue_on_synthetic_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unverified_review_queue_on_synthetic_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder
+) -> None:
     record = json.loads((REPO_ROOT / "parsed" / "E09000011.json").read_text(encoding="utf-8"))
     record["reconciliation_checks"]["needs_human_review"] = False
     record["transport_and_active_travel_pots"] = [
         pot for pot in record["transport_and_active_travel_pots"] if pot["status"] == "unverified"
     ]
+    verified_source_builder["attach"](record)
     parsed = tmp_path / "parsed"
     parsed.mkdir()
     (parsed / "E09000011.json").write_text(json.dumps(record), encoding="utf-8")
     db_path = tmp_path / "synthetic.db"
-    build_index(parsed, REPO_ROOT / "config" / "london_lpas.csv",
-                REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db_path)
+    build_index(
+        parsed, REPO_ROOT / "config" / "london_lpas.csv",
+        REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db_path,
+        raw_dir=verified_source_builder["raw_dir"],
+    )
     monkeypatch.setattr(api_main, "DB_PATH", db_path)
     explicit = TestClient(api_main.app).post(
         "/api/search",
@@ -528,7 +543,9 @@ def test_opdc_boundary_locations_do_not_claim_confirmed_overlap() -> None:
     assert all("exclude from E" not in pot["description"] for pot in boundary)
     assert any(flag.startswith("OPDC_BOUNDARY_ATTRIBUTION_UNVERIFIED:") for flag in source["reconciliation_checks"]["flags"])
 
-def test_opdc_disputed_period_balances_remain_withheld(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_opdc_disputed_period_balances_remain_withheld(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder
+) -> None:
     source = json.loads((REPO_ROOT / "parsed" / "MDC-OPDC.json").read_text(encoding="utf-8"))
     assert source["reconciliation_checks"]["needs_human_review"] is True
     disputed = {"SSP 2530", "SSP 2514", "SSP 2510"}
@@ -545,12 +562,16 @@ def test_opdc_disputed_period_balances_remain_withheld(tmp_path: Path, monkeypat
     assert spent["citation"]["verbatim_row_label"] == "SSP 2514 North Acton Gyratory Stage 2"
 
     source["reconciliation_checks"]["needs_human_review"] = False
+    verified_source_builder["attach"](source)
     parsed_dir = tmp_path / "parsed"
     parsed_dir.mkdir()
     (parsed_dir / "MDC-OPDC.json").write_text(json.dumps(source), encoding="utf-8")
     db_path = tmp_path / "opdc_unquarantined.db"
-    build_index(parsed_dir, REPO_ROOT / "config" / "london_lpas.csv",
-                REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db_path)
+    build_index(
+        parsed_dir, REPO_ROOT / "config" / "london_lpas.csv",
+        REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json", db_path,
+        raw_dir=verified_source_builder["raw_dir"],
+    )
     monkeypatch.setattr(api_main, "DB_PATH", db_path)
     with TestClient(api_main.app) as client:
         boroughs = client.get("/api/boroughs").json()["boroughs"]
