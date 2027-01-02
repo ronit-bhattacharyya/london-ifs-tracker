@@ -420,6 +420,7 @@ def main() -> int:
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--golden", required=True, type=Path)
     parser.add_argument("--parsed-dir", type=Path, default=REPO_ROOT / "parsed")
+    parser.add_argument("--raw-dir", type=Path, default=None)
     parser.add_argument("--enforce-gates", action="store_true", help="Exit non-zero if any CI gate fails")
     parser.add_argument(
         "--require-quarantine-references",
@@ -435,6 +436,7 @@ def main() -> int:
         args.parsed_dir,
         args.require_quarantine_references,
         args.enforce_gates,
+        raw_dir=args.raw_dir,
     )
     if args.report_out:
         args.report_out.write_text(json.dumps(report, indent=2), encoding="utf-8")

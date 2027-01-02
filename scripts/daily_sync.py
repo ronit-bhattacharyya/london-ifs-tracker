@@ -784,15 +784,15 @@ def main() -> int:
             verify_closed_sqlite(staging_db)
         with staging_db.open("rb") as staged_file:
             staged_digest = hashlib.file_digest(staged_file, "sha256").hexdigest()
-        run_step(
-            [
-                sys.executable, "eval/eval_retrieval.py", "--db", str(staging_db),
-                "--golden", str(golden), "--enforce-gates", "--require-quarantine-references",
-                "--parsed-dir", str(snapshot_parsed),
-                "--report-out", str(staging_report),
-            ],
-            "Stage 2.4 Retrieval CI Gates (--enforce-gates)",
-        )
+        eval_cmd = [
+            sys.executable, "eval/eval_retrieval.py", "--db", str(staging_db),
+            "--golden", str(golden), "--enforce-gates", "--require-quarantine-references",
+            "--parsed-dir", str(snapshot_parsed),
+            "--report-out", str(staging_report),
+        ]
+        if snapshot_raw.exists():
+            eval_cmd.extend(["--raw-dir", str(snapshot_raw)])
+        run_step(eval_cmd, "Stage 2.4 Retrieval CI Gates (--enforce-gates)")
         verify_closed_sqlite(staging_db)
         if snapshot_digest(inputs, snapshot) != captured_digest:
             raise RuntimeError("Captured inputs changed during retrieval evaluation")

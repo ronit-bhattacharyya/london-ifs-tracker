@@ -103,6 +103,7 @@ jobs:
           python eval/eval_retrieval.py \
             --db /tmp/lcc_live.db \
             --golden eval/golden_queries.json \
+            --raw-dir raw \
             --enforce-gates
 
   docker-build:
