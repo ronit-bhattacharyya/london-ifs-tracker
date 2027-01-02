@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any
 
 _DASH_MINUS_RE = re.compile(r"[\u2010-\u2012\u2212]")
-_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|(?:£|gbp)\s*1\s*,?\s*000(?:['’]?s)?\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
-_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
+_THOUSANDS_RE = re.compile(r"(?:£|gbp)\s*(?:in\s*)?(?:k|['’]?\s*0{3}(?:['’]?s)?|thousands?)\b|(?:£|gbp)\s*1\s*,?\s*000(?!\s*,\s*000)(?:['’]?s)?\b|\bthousands?\s+of\s+(?:pounds?|gbp)(?!\w)|\b(?:all\s+)?(?:figures?|amounts?|values?)\s+in\s+thousands?\b", re.I)
+_MILLIONS_RE = re.compile(r"(?:£|gbp)\s*1\s*,\s*000\s*,\s*000(?:['’]?s)?\b|(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:m|mn|millions?)\b|\bmillions?\b", re.I)
 _BILLIONS_RE = re.compile(r"(?:£|gbp)\s*(?:\d+(?:\.\d+)?\s*)?(?:b|bn|billions?)\b|\bbillions?\b", re.I)
 _MIXED_UNIT_RE = re.compile(r"\b(?:except|excluding|unless|other\s+than|but)\b", re.I)
 _UNIT_QUALIFIER_RE = re.compile(r"\b(?:mayoral|borough|cil|scil|ncil|s106)\b", re.I)
-_TABLE_QUALIFIER_RE = re.compile(r"\b(?:mayoral\s+cil|borough\s+cil|cil|scil|ncil|s106)\b", re.I)
+_TABLE_QUALIFIER_RE = re.compile(r"\b(?:mayoral(?:\s+cil)?|borough(?:\s+cil)?|mcil\d?|crossrail|elizabeth\s+line(?:\s+cil)?|tfl(?:\s+(?:cil|levy))?|cil|scil|ncil|s106)\b", re.I)
 _CURRENCY_RE = re.compile(r"£|\bgbp\b", re.I)
 _MONEY_HDR_RE = re.compile(r"\b(?:amount|value|balance|spent|unspent|expenditure|income|fund(?:ing)?|grant|budget|cost|contribution|receipt|payment|allocat(?:ed|ion)|retain(?:ed)?|commit(?:ted)?|secur(?:ed)?|receiv(?:ed)?|collect(?:ed)?|revenue|capital|cil|s106|actual|forecast|outturn|opening|closing|surplus|deficit)\b", re.I)
 _NONMONEY_HDR_RE = re.compile(r"%|#|\b(?:number|counts?|qty|quantity|applications?|approvals?|agreements?|projects?|schemes?|dwellings?|units?|homes?|households?|hectares?|population|percentage|percent|ratio|proportion|employees?|jobs?|fte|date|id|ref)\b|\bno\b\.?\s*(?:of\b)?", re.I)
@@ -245,7 +245,8 @@ def extract_html_table_cells(html_text: str, page_number: int | str = "all") -> 
         adjacent_context = prev.get_text(" ", strip=True) if isinstance(prev, Tag) and prev.name in {"p", "h1", "h2", "h3"} else ""
         unit_context = adjacent_context if allow_adjacent_context else ""
         conflict_context = adjacent_context if not allow_adjacent_context else ""
-        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx, conflict_unit_context=conflict_context, table_context=title_ctx))
+        table_context = " ".join(filter(None, (title_ctx, adjacent_context)))
+        out.extend(_grid_to_cells(rows, page_number, str(tbl.get("id") or f"html_t{t_idx + 1}"), unit_context=unit_context, global_unit_context=title_ctx, conflict_unit_context=conflict_context, table_context=table_context))
     return out
 
 

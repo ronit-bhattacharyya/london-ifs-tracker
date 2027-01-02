@@ -245,6 +245,28 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells.verify_cell_citation(
         250, "Mayoral CIL / Cycleway", qualified_caption, col_header="Amount", table_id="qualified_caption"
     )[0]
+    for qualifier in ("MCIL2", "Crossrail"):
+        protected_caption = table_cells.extract_html_table_cells(
+            f"<table id='{qualifier.lower()}'><caption>{qualifier} receipts (£)</caption>"
+            "<tr><th>Project</th><th>Amount</th></tr><tr><td>Cycleway</td><td>250</td></tr></table>"
+        )
+        assert not table_cells.verify_cell_citation(
+            250, "Cycleway", protected_caption, col_header="Amount", table_id=qualifier.lower()
+        )[0]
+        assert table_cells.verify_cell_citation(
+            250, f"{qualifier} / Cycleway", protected_caption, col_header="Amount", table_id=qualifier.lower()
+        )[0]
+    adjacent_qualifier = table_cells.extract_html_table_cells(
+        "<section id='qualified-page'><h2>MCIL2 allocations</h2><table id='adjacent-qualifier'>"
+        "<tr><th>Project</th><th>Amount (£)</th></tr><tr><td>Cycleway</td><td>250</td></tr></table></section>",
+        "qualified-page",
+    )
+    assert not table_cells.verify_cell_citation(
+        250, "Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier"
+    )[0]
+    assert table_cells.verify_cell_citation(
+        250, "MCIL2 / Cycleway", adjacent_qualifier, col_header="Amount (£)", table_id="adjacent-qualifier"
+    )[0]
     merged_caption = table_cells.extract_html_table_cells(
         "<table id='merged_caption'><caption>Amounts (£000s)</caption><tr><th colspan='2'>2025/26</th></tr>"
         "<tr><th>Project</th><th>Amount (£)</th></tr><tr><th scope='row'>Cycleway</th><td>250</td></tr></table>"
@@ -284,6 +306,12 @@ def test_table_units_and_layouts_fail_closed() -> None:
     assert table_cells._grid_to_cells(
         [["Row", "Amount (£1,000s)"], ["Cycleway", "250"]], "all", "header_1000s"
     )[1].unit_scale == 1000
+    assert table_cells._grid_to_cells(
+        [["Row", "Amount"], ["Cycleway", "2"]], "all", "header_1m",
+        global_unit_context="Amounts in £1,000,000",
+    )[1].unit_scale is None
+    assert table_cells._THOUSANDS_RE.search("Amounts in £1,000,000") is None
+    assert table_cells._MILLIONS_RE.search("Amounts in £1,000,000") is not None
     assert table_cells._grid_to_cells(
         [["Row", "CIL receipt counts"], ["Cycleway", "3"]], "all", "receipt_counts",
         global_unit_context="CIL funding (£)",
