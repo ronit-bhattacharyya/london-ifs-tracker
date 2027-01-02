@@ -26,6 +26,7 @@ import json
 import math
 import os
 import re
+import secrets
 import sqlite3
 import stat
 import sys
@@ -568,36 +569,64 @@ def _replace_staged_index(
                         "Safe Linux publication requires an available /proc/self/fd mount."
                     )
                 source_digest = _sha256_file_descriptor(source_file_descriptor)
-                os.link(descriptor_dir / str(source_file_descriptor), target_path.name,
-                        dst_dir_fd=target_directory, follow_symlinks=True)
+                temporary_name = f".lcc-publish-{secrets.token_hex(16)}.tmp"
+                temporary_link_created = False
                 try:
-                    # The no-replace link targets the already-open regular file.
-                    # Re-read that pinned inode after link to detect same-inode writes.
+                    # Verify a private temporary hardlink before creating the requested
+                    # destination entry. No failed check can leave a partial target.
+                    os.link(
+                        descriptor_dir / str(source_file_descriptor),
+                        temporary_name,
+                        dst_dir_fd=target_directory,
+                        follow_symlinks=True,
+                    )
+                    temporary_link_created = True
                     published_digest = _sha256_file_descriptor(source_file_descriptor)
                     if published_digest != source_digest:
                         raise RuntimeError(
                             "Staged index content changed during publication; refusing the published entry."
                         )
-                    published_file = os.stat(
-                        target_path.name, dir_fd=target_directory, follow_symlinks=False
+                    verified_file = os.stat(
+                        temporary_name, dir_fd=target_directory, follow_symlinks=False
                     )
-                    if ((published_file.st_dev, published_file.st_ino)
+                    if ((verified_file.st_dev, verified_file.st_ino)
                             != (source_file.st_dev, source_file.st_ino)):
                         raise RuntimeError(
-                            "Published index entry does not match the opened staged file."
+                            "Temporary publication entry does not match the opened staged file."
                         )
-                except BaseException:
-                    # os.link returned successfully, so this pinned directory entry
-                    # was created here. Supported publishers own the staging workspace.
-                    try:
-                        os.unlink(target_path.name, dir_fd=target_directory)
-                    except FileNotFoundError:
-                        pass
-                    except OSError as cleanup_error:
-                        raise RuntimeError(
-                            "Could not remove the staged entry after publication verification failed."
-                        ) from cleanup_error
+                    # Hardlink creation is no-replace and publishes the inode that
+                    # passed verification; supported publishers own this workspace.
+                    os.link(
+                        temporary_name,
+                        target_path.name,
+                        src_dir_fd=target_directory,
+                        dst_dir_fd=target_directory,
+                        follow_symlinks=False,
+                    )
+                except BaseException as publication_error:
+                    if temporary_link_created:
+                        try:
+                            os.unlink(temporary_name, dir_fd=target_directory)
+                        except FileNotFoundError:
+                            pass
+                        except OSError as cleanup_error:
+                            publication_error.add_note(
+                                "Could not remove the private temporary staging link "
+                                f"({type(cleanup_error).__name__}); the destination was not published."
+                            )
                     raise
+                else:
+                    if temporary_link_created:
+                        try:
+                            os.unlink(temporary_name, dir_fd=target_directory)
+                        except FileNotFoundError:
+                            pass
+                        except OSError as cleanup_error:
+                            print(
+                                "WARNING: verified staged index was published but its private "
+                                f"temporary link could not be removed ({type(cleanup_error).__name__}).",
+                                file=sys.stderr,
+                            )
             finally:
                 os.close(target_directory)
         finally:
@@ -614,14 +643,18 @@ def _sha256_file_descriptor(file_descriptor: int) -> str:
     if remaining < 0:
         raise ValueError("Staged index file size must be non-negative.")
     digest = hashlib.sha256()
-    os.lseek(file_descriptor, 0, os.SEEK_SET)
+    pread = getattr(os, "pread", None)
+    if pread is None:
+        raise RuntimeError("Safe descriptor hashing requires positional reads.")
+    offset = 0
     while remaining:
-        chunk = os.read(file_descriptor, min(1024 * 1024, remaining))
+        chunk = pread(file_descriptor, min(1024 * 1024, remaining), offset)
         if not chunk:
             raise RuntimeError("Staged index file shortened during content verification.")
         digest.update(chunk)
         remaining -= len(chunk)
-    if os.read(file_descriptor, 1):
+        offset += len(chunk)
+    if pread(file_descriptor, 1, offset):
         raise RuntimeError("Staged index file grew during content verification.")
     return digest.hexdigest()
 
