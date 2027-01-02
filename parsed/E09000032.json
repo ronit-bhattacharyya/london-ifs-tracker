@@ -61,13 +61,13 @@
       }
     },
     "para_1f_allocated_not_spent": {
-      "amount_gbp": 51506835.61,
-      "reporting_basis": "cumulative",
+      "amount_gbp": null,
+      "reporting_basis": "not_reported",
       "excludes_mayoral_cil": true,
       "citation": {
         "source_url": "https://www.wandsworth.gov.uk/media/frejxx13/infrastructure_funding_statement_2025_2026.pdf",
         "page_number": 5,
-        "table_ref": "Table 7: Strategic CIL Allocations made in 2025/26 unspent in year",
+        "table_ref": "Table 7: Strategic CIL only; borough-wide Schedule 2 para 1(f) total not reported",
         "verbatim_row_label": "Total — Allocated and unspent in 2025/26"
       }
     },
@@ -127,14 +127,8 @@
       }
     },
     "mayoral_cil_excluded_gbp": null,
-    "total_unspent_borough_cil_gbp": 97646563.79,
-    "total_unspent_borough_cil_gbp_citation": {
-      "source_url": "https://www.wandsworth.gov.uk/media/frejxx13/infrastructure_funding_statement_2025_2026.pdf",
-      "page_number": 2,
-      "table_ref": "Table 1: Income vs Expenditure",
-      "verbatim_row_label": "CIL Outstanding Balance - - 97,646,563.79"
-    },
-    "ncil_open_bidding_window": "Wandsworth Local Fund (NCIL retained: £12,537,898.63; unallocated £281,608.83, Table 2 p.2)"
+    "total_unspent_borough_cil_gbp": null,
+    "ncil_open_bidding_window": null
   },
   "s106_schedule_2_para_3": {
     "para_3a_secured_in_year": {
@@ -335,11 +329,11 @@
       "planning_ref": null,
       "site_address": "Balham",
       "postcode": null,
-      "ward": "South Battersea & Balham",
+      "ward": null,
       "lat": 51.442828,
       "lon": -0.151443,
       "clawback_expiry_date": null,
-      "description": "South Battersea & Balham Neighbourhood CIL allocated in 2025/26 for Balham Safer Streets.",
+      "description": "Gross Table 13 Neighbourhood CIL allocation for the South Battersea & Balham Local Fund, for Balham Safer Streets; the report does not identify an electoral ward.",
       "citation": {
         "source_url": "https://www.wandsworth.gov.uk/media/frejxx13/infrastructure_funding_statement_2025_2026.pdf",
         "page_number": 8,
@@ -392,7 +386,7 @@
     {
       "funding_stream": "S106",
       "category": "highways_junctions",
-      "status": "allocated_unspent",
+      "status": "unverified",
       "amount_gbp": 26695130.16,
       "planning_ref": null,
       "site_address": "Borough-wide (Table 17 summary)",
@@ -401,13 +395,14 @@
       "lat": null,
       "lon": null,
       "clawback_expiry_date": null,
-      "description": "Pooled S106 allocations summary for Highways and Transport related schemes at end of 2025/26.",
+      "description": "Pooled S106 allocation summary for Highways and Transport related schemes at the end of 2025/26. The year-end table reports the allocation category and amount but does not state an unspent balance.",
       "citation": {
         "source_url": "https://www.wandsworth.gov.uk/media/frejxx13/infrastructure_funding_statement_2025_2026.pdf",
         "page_number": 10,
         "table_ref": "Table 17: Allocations Summary",
         "verbatim_row_label": "Highways and Transport related"
-      }
+      },
+      "source_table_type": "gross_allocation"
     },
     {
       "funding_stream": "S106",
@@ -452,12 +447,16 @@
   ],
   "reconciliation_checks": {
     "cil_retained_sum_diff_gbp": 0.03,
-    "s106_retained_sum_diff_gbp": 0.0,
+    "s106_retained_sum_diff_gbp": null,
     "arithmetic_passed": true,
     "needs_human_review": false,
     "flags": [
       "MAYORAL_CIL_NOT_REPORTED_IN_APPENDIX_1",
-      "CIL_ROUNDING_0_03: sum(1(l)(i..iv)) £97,646,563.82 vs Table 1 balance £97,646,563.79"
+      "CIL_ROUNDING_0_03: sum(1(l)(i..iv)) £97,646,563.82 vs Table 1 balance £97,646,563.79",
+      "CIL_HEADLINE_WITHHELD: Table 1 (PDF p.2) labels £97,646,563.79 as an all-CIL outstanding balance, including the administration fee; it is not exposed as total_unspent_borough_cil_gbp.",
+      "WANDSWORTH_PARA_1F_STRATEGIC_ONLY: Table 7 reports £51,506,835.61 of strategic CIL allocations unspent in year; the borough-wide Schedule 2 para 1(f) amount remains not_reported.",
+      "S106_RETAINED_SUM_DIFF_NOT_REPORTED: no comparable source-backed inputs establish a zero reconciliation variance.",
+      "NCIL_BIDDING_WINDOW_NOT_REPORTED: The reported unallocated NCIL balance does not establish an open application window."
     ]
   }
 }

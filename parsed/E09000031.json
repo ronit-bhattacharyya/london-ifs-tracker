@@ -83,8 +83,8 @@
       }
     },
     "para_1g_iii_admin_expenses": {
-      "amount_gbp": 66076.22,
-      "reporting_basis": "in_year",
+      "amount_gbp": null,
+      "reporting_basis": "not_reported",
       "excludes_mayoral_cil": true,
       "citation": {
         "source_url": "https://www.walthamforest.gov.uk/sites/default/files/2026-12/Waltham_Forest_IFS_2025-26_Final%20Published%20Copy_0.pdf",
@@ -409,22 +409,44 @@
         "table_ref": "Appendix 3: CIL expenditure",
         "verbatim_row_label": "Bike Hangers (SCIL)"
       }
+    },
+    {
+      "funding_stream": "S106",
+      "category": "cycling_active_travel",
+      "status": "unverified",
+      "source_table_type": "gross_allocation",
+      "amount_gbp": 152766.0,
+      "planning_ref": null,
+      "site_address": "Leyton–Blackhorse route",
+      "postcode": null,
+      "ward": null,
+      "lat": null,
+      "lon": null,
+      "clawback_expiry_date": null,
+      "description": "The IFS reports £152,766 of S106 funding allocated to design and delivery of walking and cycling improvements along the Leyton–Blackhorse route. The source does not report a year-end unspent balance, so the record is unverified.",
+      "citation": {
+        "source_url": "https://www.walthamforest.gov.uk/sites/default/files/2026-12/Waltham_Forest_IFS_2025-26_Final%20Published%20Copy_0.pdf",
+        "page_number": 21,
+        "table_ref": "S106 Allocations narrative",
+        "verbatim_row_label": "Leyton-Blackhorse walking and cycling improvements"
+      }
     }
   ],
   "reconciliation_checks": {
     "cil_retained_sum_diff_gbp": null,
     "s106_retained_sum_diff_gbp": null,
     "arithmetic_passed": true,
-    "needs_human_review": true,
+    "needs_human_review": false,
     "flags": [
       "CIL_1C_AND_1L_TOTAL_RETAINED_NOT_PUBLISHED: Waltham Forest omits Reg 121A Sch 2 para 1(c) (prior unallocated) and para 1(l) (total retained); £12,947,455.83 (pp.7, 9, 13, 37) is allocated-but-unspent only (para 1(f), verified sum of 65 Appendix 2 rows) and omits any unallocated CIL balance, so total_unspent_borough_cil_gbp is nulled.",
       "CIL_1D_ALL_2025_26_ALLOCATIONS_VINTAGE_UNSTATED: Section 2.1 (p.7), Section 2.3 (p.9), and Appendix 1 (pp.28-29) report £1,120,000.00 total CIL allocated during 2025/26 without confirming whether funds derive strictly from prior-year receipts (Reg 121A Sch 2 para 1(d)) vs in-year receipts (£1,321,524.33); para_1d is nulled.",
       "S106_3C_AND_3I_TOTAL_RETAINED_NOT_PUBLISHED: Waltham Forest omits S106 para 3(c) (prior unallocated) and para 3(i) (total retained); £13,895,680.69 (pp.18-20, 23, 41-43) is allocated-but-unspent only (para 3(e), verified sum of Appendix 4 including £85,546.82 Epping Forest SAMMS), so para_3i and s106_retained_sum_diff_gbp are nulled.",
-      "S106_LEYTON_BLACKHORSE_NOT_ADDED: source_url=https://www.walthamforest.gov.uk/sites/default/files/2026-12/Waltham_Forest_IFS_2025-26_Final%20Published%20Copy_0.pdf | page_number=21 | table_ref=S106 allocations | verbatim_row_label='Leyton-Blackhorse walking and cycling improvements'. The source states £152,766 allocated but does not establish a year-end unspent balance or link it to an Appendix 4 covenant total.",
+      "S106_LEYTON_BLACKHORSE_ALLOCATION_ONLY: source_url=https://www.walthamforest.gov.uk/sites/default/files/2026-12/Waltham_Forest_IFS_2025-26_Final%20Published%20Copy_0.pdf | page_number=21 | table_ref=S106 Allocations narrative | verbatim_row_label='Leyton-Blackhorse walking and cycling improvements'. The directly reported £152,766 is recorded as unverified because the source does not report a year-end balance; no year-end unspent balance is inferred.",
       "CIL_1A_DEMAND_NOTICES_NOT_REPORTED: Section 2.2 / Table 1 (p.8) discusses demand notices qualitatively but omits the total value issued in 2025/26.",
       "MAYORAL_CIL_TOTAL_NOT_REPORTED_IN_SUMMARY: Mayoral CIL is referenced conceptually on p.5 and linked on p.8, with no GBP totals published.",
       "LLDC_NOT_MENTIONED_IN_2025_26_IFS: Zero mentions of LLDC or legacy development corporation transfer balances across all 65 pages (planning powers returned 1 Dec 2024).",
-      "CIL_1E_ADMIN_ALLOWANCE_UNCERTAIN: pp.7, 13 (Table 2), and 40 (Appendix 3) explicitly report £4,262,129.18 total CIL spent in 2025/26 (Table 2 rows sum exactly); p.8 cites £66,076.22 (5% of receipts) 'for administration' without confirming actual in-year admin expenditure, so para_1e keeps the primary-source disclosure pending clarification of whether admin spend is included."
+      "CIL_1G_III_ADMIN_ALLOWANCE_NOT_REPORTED: p.8 states that five per cent of receipts equates to £66,076.22 for administration but does not report actual administration expenditure; para_1g_iii is therefore null/not_reported. Para_1e remains the directly printed £4,262,129.18 total on p.13.",
+      "TRANSPORT_POT_ROWS_SOURCE_AUDITED_2027_01_02: All 10 transport and active-travel project rows and their amounts were checked against the cited pages of raw/E09000031/ifs_2025_26.pdf; its raw SHA-256 matches raw/manifest.json. Unreported aggregates remain withheld as stated; no aggregate is inferred."
     ]
   }
 }

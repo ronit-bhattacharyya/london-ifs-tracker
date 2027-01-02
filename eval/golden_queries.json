@@ -27,7 +27,9 @@
         "E09000032-POT-001",
         "E09000032-POT-002"
       ],
-      "excluded_pot_ids": ["E09000032-POT-002"]
+      "excluded_pot_ids": [
+        "E09000032-POT-002"
+      ]
     },
     {
       "id": "L04_wandsworth_tooting_hotspot_area",
@@ -38,7 +40,9 @@
         "E09000032-POT-005",
         "E09000032-POT-006"
       ],
-      "excluded_pot_ids": ["E09000032-POT-006"]
+      "excluded_pot_ids": [
+        "E09000032-POT-006"
+      ]
     },
     {
       "id": "L05_wandsworth_inferred_bike_hangars",
@@ -55,7 +59,11 @@
       "borough": "City of London",
       "max_hotspot_dist_m": 150,
       "expected_lpa_code": "E09000001",
-      "expect_abstain": true
+      "expect_abstain": true,
+      "expected_pot_ids": [
+        "E09000001-POT-020"
+      ],
+      "shadow_status": "secured_not_received"
     },
     {
       "id": "L07_brent_grand_union_canal_bridge",
@@ -64,7 +72,9 @@
       "expected_lpa_code": "E09000005",
       "expected_pot_ids": [
         "E09000005-POT-001"
-      ]
+      ],
+      "expect_abstain": true,
+      "shadow_status": "unverified"
     },
     {
       "id": "L08_bromley_cycle_pedestrian_s106",
@@ -100,7 +110,12 @@
       "borough": "Havering",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000016",
-      "expect_abstain": true
+      "status": "allocated_unspent",
+      "expected_pot_ids": [
+        "E09000016-POT-001"
+      ],
+      "expect_abstain": true,
+      "shadow_status": "allocated_unspent"
     },
     {
       "id": "L13_hounslow_priority_cycle_lanes",
@@ -117,7 +132,12 @@
       "borough": "Kensington and Chelsea",
       "funding_stream": "Neighbourhood_CIL",
       "expected_lpa_code": "E09000020",
-      "expect_abstain": true
+      "status": "allocated_unspent",
+      "expected_pot_ids": [
+        "E09000020-POT-008"
+      ],
+      "expect_abstain": true,
+      "shadow_status": "allocated_unspent"
     },
     {
       "id": "L15_kingston_canbury_contraflow",
@@ -125,7 +145,7 @@
       "borough": "Kingston upon Thames",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000021",
-        "expect_abstain": true
+      "expect_abstain": true
     },
     {
       "id": "L16_waltham_forest_leyton_blackhorse",
@@ -133,7 +153,10 @@
       "borough": "Waltham Forest",
       "funding_stream": "S106",
       "expected_lpa_code": "E09000031",
-      "expect_abstain": true
+      "status": "unverified",
+      "expected_pot_ids": [
+        "E09000031-POT-011"
+      ]
     },
     {
       "id": "L17_greenwich_liveable_neighbourhood_cycling",
@@ -190,6 +213,202 @@
       "query": "cycling S106 active travel",
       "borough": "NonExistentBorough",
       "expected_lpa_code": "__UNRESOLVED__"
+    },
+    {
+      "id": "L25_brent_willesden_lane_crossing",
+      "query": "Willesden Lane Cavendish Road The Avenue junction pedestrian crossing SCIL allocated unspent",
+      "borough": "Brent",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000005",
+      "expected_pot_ids": [
+        "E09000005-POT-004"
+      ]
+    },
+    {
+      "id": "L26_richmond_school_streets_allocated",
+      "query": "School Streets part RCES allocated unspent",
+      "borough": "Richmond upon Thames",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000027",
+      "expected_pot_ids": [
+        "E09000027-POT-001"
+      ],
+      "excluded_pot_ids": [
+        "E09000027-POT-002"
+      ]
+    },
+    {
+      "id": "L27_waltham_forest_forest_road_cycle_route",
+      "query": "Forest Road Cycle Route protected cycling walking infrastructure allocated unspent",
+      "borough": "Waltham Forest",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000031",
+      "expected_pot_ids": [
+        "E09000031-POT-005"
+      ]
+    },
+    {
+      "id": "L28_hillingdon_grand_union_canal_towpath",
+      "query": "Hillingdon Grand Union Canal Towpath Hayes allocated unspent S106",
+      "borough": null,
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000017",
+      "expected_pot_ids": [
+        "E09000017-POT-001"
+      ]
+    },
+    {
+      "id": "L29_wandsworth_wess_bike_hangars",
+      "query": "Wandsworth WESS Bike Hangars Environment Sustainability Strategy CIL allocated unspent",
+      "borough": "Wandsworth",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000032",
+      "expected_pot_ids": [
+        "E09000032-POT-003"
+      ]
+    },
+    {
+      "id": "L30_bromley_high_street_s106_spent",
+      "query": "Bromley High Street Improvements S106 spent in 2025/26",
+      "borough": "Bromley",
+      "funding_stream": "S106",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000006",
+      "expect_abstain": true
+    },
+    {
+      "id": "L31_greenwich_traffic_orders_spent",
+      "query": "Greenwich S106 Traffic Orders 2025/26 CPZ junction redesign",
+      "borough": "Greenwich",
+      "funding_stream": "S106",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000011",
+      "expected_pot_ids": [
+        "E09000011-POT-011"
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "L32_greenwich_highways_resurfacing_spent",
+      "query": "Greenwich Borough CIL highways resurfacing Year 3 spent",
+      "borough": "Greenwich",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000011",
+      "expected_pot_ids": [
+        "E09000011-POT-009"
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "L33_richmond_20mph_phase_two_spent",
+      "query": "Richmond upon Thames 20mph scheme Phase 2 Strategic CIL expenditure",
+      "borough": "Richmond upon Thames",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000027",
+      "expected_pot_ids": [
+        "E09000027-POT-003"
+      ]
+    },
+    {
+      "id": "L34_hounslow_burlington_active_travel_inferred",
+      "query": "Hounslow 1 Burlington Lane Active Travel contribution",
+      "borough": null,
+      "status": "unverified",
+      "expected_lpa_code": "E09000018",
+      "expected_pot_ids": [
+        "E09000018-POT-003"
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "L35_rbkc_oxford_gardens_hotspot_proximity",
+      "query": "SH17 Speed Humps Oxford Gardens near Westway Wood Lane hotspot",
+      "borough": "Kensington and Chelsea",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000020",
+      "expected_pot_ids": [
+        "E09000020-POT-006"
+      ],
+      "max_hotspot_dist_m": 900,
+      "expect_abstain": true
+    },
+    {
+      "id": "L36_greenwich_cycle_training_spent",
+      "query": "Greenwich S106 cycle training across 14 sites spent in 2025/26",
+      "borough": "Greenwich",
+      "funding_stream": "S106",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000011",
+      "expected_pot_ids": [
+        "E09000011-POT-010"
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "L37_hillingdon_stockley_roundabout_allocated",
+      "query": "Stockley Roundabout road safety cycle provision S106 unspent",
+      "borough": "Hillingdon",
+      "funding_stream": "S106",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000017",
+      "expected_pot_ids": [
+        "E09000017-POT-002"
+      ]
+    },
+    {
+      "id": "L38_havering_north_street_cycle_parking",
+      "query": "North Street Cycle Parking Romford S106 allocated unspent",
+      "borough": "Havering",
+      "funding_stream": "S106",
+      "status": "allocated_unspent",
+      "expected_lpa_code": "E09000016",
+      "expected_pot_ids": [
+        "E09000016-POT-006"
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "L39_greenwich_gngf_quarantined",
+      "query": "Greenwich Neighbourhood Growth Fund allocation",
+      "borough": "Greenwich",
+      "expected_lpa_code": "E09000011",
+      "expected_pot_ids": [
+        "E09000011-POT-002"
+      ],
+      "shadow_status": "unverified",
+      "expect_abstain": true
+    },
+    {
+      "id": "L40_brent_grand_union_canal_bridge_spent",
+      "query": "Grand Union Canal Bridge Alperton SCIL spent in 2025/26",
+      "borough": "Brent",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000005",
+      "expected_pot_ids": [
+        "E09000005-POT-007"
+      ]
+    },
+    {
+      "id": "L41_havering_explicit_unverified_quarantine",
+      "query": "Cycle Parking Improvements at Hornchurch Station S106 allocation",
+      "borough": "Havering",
+      "expected_lpa_code": "E09000016",
+      "expected_pot_ids": [
+        "E09000016-POT-005"
+      ],
+      "expect_abstain": true,
+      "shadow_status": "unverified"
+    },
+    {
+      "id": "L42_greenwich_burney_street_s106_quarantine",
+      "query": "Greenwich Burney Street landscaping Heritage Action Zone S106 spent",
+      "borough": "Greenwich",
+      "status": "spent_in_year",
+      "expected_lpa_code": "E09000011",
+      "expected_pot_ids": [
+        "E09000011-POT-012"
+      ],
+      "expect_abstain": true
     }
   ]
 }

@@ -81,7 +81,7 @@ else:
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RAW_DOC_EXTENSIONS = (".pdf", ".docx", ".html", ".xlsx", ".csv")
 EXPECTED_LPAS = frozenset(f"E090000{i:02d}" for i in range(1, 34)) | {"MDC-OPDC", "MDC-LLDC"}
-GOLDEN_SHA256 = "36ab6351422d03d769af6c06fb0889b98490057090f84360618872bad854ae28"
+GOLDEN_SHA256 = "12f2505d64fc7d2321d0db29d0685708f21d0a0d94b98eda50f4235d4619da5d"
 
 
 def has_downloaded_raw_files(raw_dir: Path) -> bool:
@@ -787,7 +787,8 @@ def main() -> int:
         run_step(
             [
                 sys.executable, "eval/eval_retrieval.py", "--db", str(staging_db),
-                "--golden", str(golden), "--enforce-gates",
+                "--golden", str(golden), "--enforce-gates", "--require-quarantine-references",
+                "--parsed-dir", str(snapshot_parsed),
                 "--report-out", str(staging_report),
             ],
             "Stage 2.4 Retrieval CI Gates (--enforce-gates)",

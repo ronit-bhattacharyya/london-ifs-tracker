@@ -94,9 +94,16 @@ def test_search_hits_include_report_issue_url_and_traversal_is_safe(
     assert api_main._safe_http_url("javascript:alert(1)") is None
     assert api_main._safe_http_url("https://example.org/ifs.pdf") == "https://example.org/ifs.pdf"
 
-    search = transparency_client.post("/api/search", json={"query": "Wandsworth Bridge Cycleways", "borough": "Wandsworth"}).json()
+    search = transparency_client.post(
+        "/api/search",
+        json={
+            "query": "Pedestrian accessibility improvements Yiewsley West Drayton S106 allocated unspent",
+            "borough": "Hillingdon",
+        },
+    ).json()
     assert len(search["results"]) > 0
     hit = search["results"][0]
+    assert hit["pot_id"] == "E09000017-POT-003"
     parsed = urlsplit(hit["report_issue_url"])
     assert parsed.scheme == "https" and parsed.netloc == "github.com"
     qs = parse_qs(parsed.query)

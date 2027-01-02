@@ -45,6 +45,30 @@ def client(tmp_path_factory: pytest.TempPathFactory, verified_source_builder) ->
 
 
 @pytest.fixture
+def map_client(tmp_path: Path, verified_source_builder) -> TestClient:
+    """Use a stable, cited geocoded sample pot to exercise the public map output."""
+    parsed_dir = tmp_path / "parsed"
+    parsed_dir.mkdir()
+    record = json.loads((REPO_ROOT / "sample_data" / "parsed" / "E09000001.json").read_text(encoding="utf-8"))
+    verified_source_builder["attach"](record)
+    (parsed_dir / "E09000001.json").write_text(json.dumps(record), encoding="utf-8")
+    tmp_db = tmp_path / "map.db"
+    build_index(
+        parsed_dir,
+        REPO_ROOT / "config" / "london_lpas.csv",
+        REPO_ROOT / "config" / "lcc_danger_hotspots_2026.json",
+        tmp_db,
+        raw_dir=verified_source_builder["raw_dir"],
+    )
+    orig_db_path = api_main.DB_PATH
+    api_main.DB_PATH = tmp_db
+    try:
+        yield TestClient(api_main.app)
+    finally:
+        api_main.DB_PATH = orig_db_path
+
+
+@pytest.fixture
 def status_client(tmp_path: Path, verified_source_builder) -> TestClient:
     """Exercise status-specific drafts with synthetic pots, independent of live quarantine."""
     record = json.loads((REPO_ROOT / "sample_data" / "parsed" / "E09000001.json").read_text(encoding="utf-8"))
@@ -265,13 +289,13 @@ def test_coverage_register_and_quarantined_search_exclusion(client: TestClient) 
         assert search["results"] == []
 
 
-def test_map_endpoint(client: TestClient) -> None:
-    resp = client.get("/api/map")
+def test_map_endpoint(map_client: TestClient) -> None:
+    resp = map_client.get("/api/map")
     assert resp.status_code == 200
     assert resp.headers.get("cache-control") == "public, max-age=60"
     data = resp.json()
     assert data["counts"]["hotspots"] == 10
-    assert data["counts"]["geocoded_pots"] > 0
+    assert data["counts"]["geocoded_pots"] == 1
     for pot in data["pots"]:
         assert pot["status"] != "unverified"
         assert pot["lpa_code"] not in {"E09000002", "E09000004", "E09000008", "E09000013", "E09000021", "E09000028", "MDC-OPDC"}
@@ -279,6 +303,20 @@ def test_map_endpoint(client: TestClient) -> None:
         assert cit["source_url"]
         assert cit["page_number"] not in (None, "")
         assert cit["verbatim_row_label"]
+
+
+def test_live_map_excludes_quarantined_records(client: TestClient) -> None:
+    data = client.get("/api/map").json()
+    assert data["counts"]["records"] > 0
+    assert data["counts"]["geocoded_pots"] > 0
+    with sqlite3.connect(api_main.DB_PATH) as connection:
+        quarantined = {
+            row[0]
+            for row in connection.execute("SELECT lpa_code FROM lpas WHERE needs_human_review = 1")
+        }
+    for collection in (data["records"], data["pots"]):
+        assert all(record["lpa_code"] not in quarantined for record in collection)
+        assert all(record["status"] not in ("unverified", "allocation_reported") for record in collection)
 
 
 def test_search_southwark_and_councillor_draft(client: TestClient) -> None:
@@ -294,12 +332,17 @@ def test_search_southwark_and_councillor_draft(client: TestClient) -> None:
 
     resp = client.post(
         "/api/search",
-        json={"query": "Wandsworth Bridge Cycleways funding", "borough": "Wandsworth"},
+        json={"query": "School Streets part RCES allocated unspent",
+              "borough": "Richmond upon Thames", "status": "allocated_unspent"},
     )
     assert resp.status_code == 200
     data = resp.json()
     assert data["abstained"] is False
-    assert data["results"][0]["pot_id"] == "E09000032-POT-001"
+    assert data["lpa_code"] == "E09000027"
+    assert data["results"]
+    assert data["results"][0]["pot_id"] == "E09000027-POT-001"
+    assert all(result["status"] == "allocated_unspent" for result in data["results"])
+    assert data["results"][0]["citation"]["verbatim_row_label"] == "School Streets (part RCES)"
     cit = data["results"][0]["citation"]
     assert cit["source_url"] and cit["page_number"] not in (None, "") and cit["verbatim_row_label"]
     draft = data.get("councillor_question_draft", "")
@@ -442,21 +485,47 @@ def test_unverified_pots_are_hidden_by_default_and_labeled_when_requested(client
         "/api/search",
         json={"query": "Transport Greenwich Peninsula", "borough": "Greenwich"},
     ).json()
-    assert default["quarantined"] is True
-    assert default["results"] == []
     assert all(result["status"] != "unverified" for result in default["results"])
+    assert all(result["pot_id"] != "E09000011-POT-003" for result in default["results"])
+
+    gngf_default = client.post(
+        "/api/search",
+        json={"query": "Greenwich Neighbourhood Growth Fund", "borough": "Greenwich"},
+    ).json()
+    assert all(result["pot_id"] != "E09000011-POT-002" for result in gngf_default["results"])
+
+    waltham_forest = client.post(
+        "/api/search",
+        json={
+            "query": "Leyton Blackhorse walking and cycling S106 allocation",
+            "borough": "Waltham Forest",
+        },
+    ).json()
+    assert all(result["pot_id"] != "E09000031-POT-011" for result in waltham_forest["results"])
+
+    richmond_default = client.post(
+        "/api/search",
+        json={"query": "Richmond Town Centre Improvements NCIL", "borough": "Richmond upon Thames"},
+    ).json()
+    assert all(result["pot_id"] != "E09000027-POT-004" for result in richmond_default["results"])
 
     explicit = client.post(
-        "/api/search", json={"query": "Transport Greenwich Peninsula", "borough": "Greenwich", "status": "unverified"}
+        "/api/search",
+        json={
+            "query": "Richmond Town Centre Improvements NCIL",
+            "borough": "Richmond upon Thames",
+            "status": "unverified",
+        },
     ).json()
-    assert explicit["quarantined"] is True and explicit["results"] == []
+    assert any(result["pot_id"] == "E09000027-POT-004" for result in explicit["results"])
+    assert all(result.get("data_quality_caveat") for result in explicit["results"])
 
     unscoped = client.post("/api/search", json={"query": "unspent cycling S106"}).json()
-    assert not any(result["lpa_code"] in {"E09000002", "E09000004", "E09000008", "E09000011", "E09000013", "E09000021", "E09000028", "MDC-OPDC"} for result in unscoped["results"])
+    assert not any(result["lpa_code"] in {"E09000002", "E09000004", "E09000008", "E09000013", "E09000021", "E09000028", "MDC-OPDC"} for result in unscoped["results"])
 
 
 def test_unverified_review_queue_on_synthetic_index(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified_source_builder, client: TestClient
 ) -> None:
     record = json.loads((REPO_ROOT / "parsed" / "E09000011.json").read_text(encoding="utf-8"))
     record["reconciliation_checks"]["needs_human_review"] = False
@@ -474,12 +543,36 @@ def test_unverified_review_queue_on_synthetic_index(
         raw_dir=verified_source_builder["raw_dir"],
     )
     monkeypatch.setattr(api_main, "DB_PATH", db_path)
+    default = TestClient(api_main.app).post(
+        "/api/search",
+        json={"query": "Greenwich Neighbourhood Growth Fund", "borough": "Greenwich"},
+    ).json()
+    assert all(result["pot_id"] != "E09000011-POT-002" for result in default["results"])
     explicit = TestClient(api_main.app).post(
         "/api/search",
         json={"query": "Greenwich Neighbourhood Growth Fund", "borough": "Greenwich", "status": "unverified"},
     ).json()
     assert explicit["results"]
+    assert any(result["pot_id"] == "E09000011-POT-002" for result in explicit["results"])
     assert all(result.get("data_quality_caveat") for result in explicit["results"])
+
+    inferred_default = client.post(
+        "/api/search",
+        json={
+            "query": "Greenwich S106 transport contribution from Former Connaught Morris Walk and Maryon Road Grove Estates received"
+        },
+    ).json()
+    assert inferred_default["lpa_code"] == "E09000011"
+    assert all(result["pot_id"] != "E09000011-POT-004" for result in inferred_default["results"])
+    inferred_review_queue = client.post(
+        "/api/search",
+        json={
+            "query": "Greenwich S106 transport contribution from Former Connaught Morris Walk and Maryon Road Grove Estates received",
+            "status": "unverified",
+        },
+    ).json()
+    assert inferred_review_queue["lpa_code"] == "E09000011"
+    assert any(result["pot_id"] == "E09000011-POT-004" for result in inferred_review_queue["results"])
 
 
 def test_opdc_s106_cross_authority_totals_are_withheld(client: TestClient) -> None:

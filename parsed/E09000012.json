@@ -221,9 +221,10 @@
       "citation": {
         "source_url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
         "page_number": 26,
-        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution",
+        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution; remaining balance column (printed as Allocations Remaining)",
         "verbatim_row_label": "Cycle Contributions"
-      }
+      },
+      "source_table_type": "remaining_balance"
     },
     {
       "funding_stream": "S106",
@@ -241,9 +242,10 @@
       "citation": {
         "source_url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
         "page_number": 26,
-        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution",
+        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution; remaining balance column (printed as Allocations Remaining)",
         "verbatim_row_label": "Highway Contribution"
-      }
+      },
+      "source_table_type": "remaining_balance"
     },
     {
       "funding_stream": "S106",
@@ -261,9 +263,10 @@
       "citation": {
         "source_url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
         "page_number": 26,
-        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution",
+        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution; remaining balance column (printed as Allocations Remaining)",
         "verbatim_row_label": "Public Realm Contribution"
-      }
+      },
+      "source_table_type": "remaining_balance"
     },
     {
       "funding_stream": "S106",
@@ -281,9 +284,10 @@
       "citation": {
         "source_url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
         "page_number": 26,
-        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution",
+        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution; remaining balance column (printed as Allocations Remaining)",
         "verbatim_row_label": "Sustainable Transport Contribution"
-      }
+      },
+      "source_table_type": "remaining_balance"
     },
     {
       "funding_stream": "S106",
@@ -301,9 +305,10 @@
       "citation": {
         "source_url": "https://drive.google.com/uc?export=download&id=1vhPIvvUGv6YubYmd-HnMZk_MuLyx1tzg",
         "page_number": 26,
-        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution",
+        "table_ref": "Table 6: Breakdown of S106 allocations by S106 contribution; remaining balance column (printed as Allocations Remaining)",
         "verbatim_row_label": "Bus Stop Contribution"
-      }
+      },
+      "source_table_type": "remaining_balance"
     },
     {
       "funding_stream": "Borough_CIL",

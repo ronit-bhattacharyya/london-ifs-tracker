@@ -30,31 +30,35 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Authenticate to Google Cloud for raw source access
+      - name: Authenticate to Google Cloud (read-only raw bucket SA)
         if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          vars.GCP_RAW_READER_SA != ''
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_RAW_READER_SA }}
 
-      - name: Set up Google Cloud CLI for raw source access
+      - name: Set up Cloud SDK
         if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          vars.GCP_RAW_READER_SA != ''
         uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
         with:
           project_id: london-developer-cash
 
-      - name: Load pinned raw sources from Cloud Storage
+      - name: Hydrate raw IFS documents from private GCS mirror (preserving checked-in manifest)
         if: >-
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
           vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
-          vars.GCP_RAW_READER_SA != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        run: gcloud storage rsync gs://london-developer-cash-ifs-raw raw --recursive --exclude='^manifest[.]json$'
+          vars.GCP_RAW_READER_SA != ''
+        run: |
+          gcloud storage cp --recursive --no-clobber \
+            "gs://london-developer-cash-ifs-raw/E09*" \
+            "gs://london-developer-cash-ifs-raw/MDC-*" \
+            raw/ --quiet
 
       - name: Fetch and verify published-status source documents
         run: python scripts/fetch_publication_sources.py --parsed-dir parsed --raw-dir raw --require-local

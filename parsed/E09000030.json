@@ -34,8 +34,8 @@
       "citation": {
         "source_url": "https://www.towerhamlets.gov.uk/Documents/Planning-and-building-control/LLDC/2025-26-Infrastructure-Funding-Statement.docx",
         "page_number": 9,
-        "table_ref": "Table 3.1 CIL Summary of Income and Expenditure 2025/2026",
-        "verbatim_row_label": "Borough CIL Mayoral CIL NCIL"
+        "table_ref": "Table 3.1, row B, Borough CIL and NCIL columns",
+        "verbatim_row_label": "total amount of CIL receipts for the year 2025/26"
       },
       "is_derived": true,
       "derivation_note": "\u00a39,323,510 + \u00a32,804,359 = \u00a312,127,869 (Borough CIL + NCIL; Mayoral CIL \u00a39,711,989 excluded)"
@@ -47,7 +47,7 @@
       "citation": {
         "source_url": "https://www.towerhamlets.gov.uk/Documents/Planning-and-building-control/LLDC/2025-26-Infrastructure-Funding-Statement.docx",
         "page_number": 9,
-        "table_ref": "Table 3.1 CIL Summary of Income and Expenditure 2025/2026",
+        "table_ref": "Table 3.1: prior-year CIL receipts not allocated",
         "verbatim_row_label": "total amount of CIL receipts collected before the year 2025/2026 which have not been allocated"
       }
     },

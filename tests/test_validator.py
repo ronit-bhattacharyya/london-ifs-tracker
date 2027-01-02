@@ -13,10 +13,16 @@ from typing import Any
 import pytest
 import scripts.extract_and_validate as validator_module
 from scripts.extract_and_validate import (
+    _amount_appears_on_page,
+    _amount_in_pound_million_cell,
+    _city_amount_in_cited_row,
     _expected_funding_stream_for_raw,
     _expected_measure_for_raw,
+    _greenwich_transport_amount_in_prose,
+    _richmond_cil_balance_after_placeholders,
     extract_docx_pages_with_table_breaks,
     main,
+    validate_record,
 )
 from scripts.extract_and_validate import validate_record as _validate_record
 from scripts.publication_provenance import is_verified_main_ifs_source
@@ -69,6 +75,394 @@ def test_raw_expected_funding_stream_respects_ncil_and_headline_fields() -> None
     assert _expected_measure_for_raw("cil.para_1a_demand_notices_issued") == "demand_notices"
     assert _expected_measure_for_raw("s106.para_3b_received_in_year") == "receipts"
     assert _expected_measure_for_raw("cil.para_1l_i_retained_in_year_strategic") == "retained"
+@pytest.mark.parametrize(
+    ("amount", "page_text"),
+    [
+        (2_414_985.83, "£2,414,985.83 b) the total amount of receipts"),
+        (23_168_759.0, "£23,168,759 b) the total amount of receipts"),
+        (83_691_381.0, "£83,691,381 b) summary details are provided below"),
+        (187_304.0, "June 2025 187,304.00"),
+        (650_937.70, "1,050,664.17 650,937.70"),
+        (173_239.01, "Phase 2 173,239.01"),
+    ],
+)
+def test_amount_verifier_accepts_exact_source_amount_contexts(amount: float, page_text: str) -> None:
+    assert _amount_appears_on_page(amount, page_text)
+
+
+@pytest.mark.parametrize(
+    ("amount", "page_text"),
+    [
+        (2.41, "£2.41 b"),
+        (9_610_624.46, "CIL Outstanding Balance - 9,610,624.46"),
+        (9_610_624.46, "CIL Outstanding Balance £(9,610,624.46)"),
+    ],
+)
+def test_amount_verifier_rejects_scaled_or_negative_lookalikes(amount: float, page_text: str) -> None:
+    assert not _amount_appears_on_page(amount, page_text)
+
+
+def test_amount_verifier_accepts_printed_million_cell_with_row_and_unit_header() -> None:
+    page_text = "2025/26 £m Section 106 Income 1.509 Section 106 Expenditure 0.603"
+    assert _amount_in_pound_million_cell(1_509_000.0, "Section 106 Income", page_text, "2025/26")
+    assert _amount_in_pound_million_cell(603_000.0, "Section 106 Expenditure", page_text, "2025/26")
+    assert not _amount_in_pound_million_cell(603_000.0, "Section 106 Income", page_text, "2025/26")
+    assert not _amount_in_pound_million_cell(1_509_000.0, "Other income", page_text, "2025/26")
+    assert not _amount_in_pound_million_cell(1_509_500.0, "Section 106 Income", page_text, "2025/26")
+    assert not _amount_in_pound_million_cell(
+        1_509_000.0,
+        "Section 106 Income",
+        "2024/25 £m Section 106 Income 1.509",
+        "2025/26",
+    )
+    two_reporting_years = "2024/25 £m Section 106 Income 1.234 2025/26 £m Section 106 Income 1.509"
+    assert _amount_in_pound_million_cell(1_509_000.0, "Section 106 Income", two_reporting_years, "2025/26")
+    assert not _amount_in_pound_million_cell(1_509_000.0, "Section 106 Income", two_reporting_years, "2024/25")
+
+
+def test_amount_verifier_accepts_printed_million_prose_precision() -> None:
+    assert _amount_appears_on_page(200_000.0, "retained at year end: £0.200m")
+
+
+@pytest.mark.parametrize(
+    ("amount", "label", "page_text", "expected"),
+    [
+        (
+            108_023.0,
+            "Cycling improvements to cycling facilities, including Cycle paths, Training and the Greenwich Town Centre Liveable Neighbourhood scheme (£108,023)",
+            "Cycling improvements to cycling facilities, including Cycle paths, Training and the Greenwich Town Centre Liveable Neighbourhood scheme (£108,023)",
+            True,
+        ),
+        (
+            225_402.0,
+            "Traffic Orders 2025/26 (£225,402) – The design and delivery of Traffic Orders across the borough including CPZ and junction redesign",
+            "Traffic Orders 2025/26 (£225,402) – The design and delivery of Traffic Orders across the borough including CPZ and junction redesign",
+            True,
+        ),
+        (108_023.0, "Strategic CIL (£108,023)", "Strategic CIL (£108,023)", False),
+    ],
+)
+def test_greenwich_parenthesized_prose_exception_requires_exact_source_row(
+    amount: float, label: str, page_text: str, expected: bool
+) -> None:
+    assert _greenwich_transport_amount_in_prose(amount, label, page_text) is expected
+
+
+def test_richmond_balance_exception_requires_the_exact_row_and_amount() -> None:
+    page = "CIL Outstanding Balance - - 9,610,624.46 * Years 1-3"
+    assert _richmond_cil_balance_after_placeholders(9_610_624.46, "CIL Outstanding Balance", page)
+    assert not _richmond_cil_balance_after_placeholders(
+        9_610_624.46, "Other CIL balance", page
+    )
+    assert not _richmond_cil_balance_after_placeholders(
+        9_610_624.45, "CIL Outstanding Balance", page
+    )
+
+
+def test_bromley_docx_citations_match_manifest_and_page_locators() -> None:
+    record = json.loads((REPO_ROOT / "parsed" / "E09000006.json").read_text(encoding="utf-8"))
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000006"]
+    raw_path = REPO_ROOT / source["local_path"]
+    assert source["sha256"] == "b62f6c9caa854abd6c4a1be36f8794588a2db27cd1c1ff62840eaca921dca3fa"
+    assert record["source_documents"][0]["sha256"] == source["sha256"]
+    assert record["source_documents"][0]["local_path"] == source["local_path"]
+
+    if raw_path.is_file():
+        assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+        pages = extract_docx_pages_with_table_breaks(raw_path)
+        assert len(pages) == 16
+        assert pages[3].startswith("Bromley became a Community Infrastructure Levy")
+        assert "iii) The amount CIL collected and that had not been spent" in pages[11]
+        assert "£58,402.07" in pages[10]
+        assert "£55,892.99" in pages[11]
+
+    expected_scalar_pages = {
+        "para_1a_demand_notices_issued": 7,
+        "para_1b_receipts_in_year": 7,
+        "para_1c_prior_receipts_unallocated": 7,
+        "para_1d_prior_receipts_allocated_in_year": 7,
+        "para_1e_expenditure_in_year": 7,
+        "para_1f_allocated_not_spent": 8,
+        "para_1g_iii_admin_expenses": 9,
+        "para_1l_i_retained_in_year_strategic": 10,
+    }
+    for key, page_number in expected_scalar_pages.items():
+        assert record["cil_schedule_2_para_1"][key]["citation"]["page_number"] == page_number
+    expected_s106_pages = {
+        "para_3a_secured_in_year": 12,
+        "para_3b_received_in_year": 12,
+        "para_3c_prior_received_unallocated": 12,
+        "para_3e_allocated_not_spent": 13,
+        "para_3f_spent_in_year": 13,
+        "para_3i_total_retained_end_of_year": 15,
+    }
+    for key, page_number in expected_s106_pages.items():
+        assert record["s106_schedule_2_para_3"][key]["citation"]["page_number"] == page_number
+
+    pots = record["transport_and_active_travel_pots"]
+    expected_pot_pages = [6, 6, 14, 6, 6, 6, 6, 6, 6, 10, 14, 14]
+    assert record["reconciliation_checks"]["needs_human_review"] is True
+    assert len(pots) == 12
+    assert [pot["citation"]["page_number"] for pot in pots] == expected_pot_pages
+    assert all(pot["citation"]["table_ref"] and pot["citation"]["verbatim_row_label"] for pot in pots)
+    assert any(
+        flag.startswith("BROMLEY_DOCX_PAGE_LOCATORS_VERIFIED:")
+        for flag in record["reconciliation_checks"]["flags"]
+    )
+
+
+def test_havering_gross_s106_allocations_are_not_labeled_unspent() -> None:
+    import hashlib
+
+    from pypdf import PdfReader
+
+    record = json.loads((REPO_ROOT / "parsed" / "E09000016.json").read_text(encoding="utf-8"))
+    expected = {
+        "Bikeability Training": 50_000.0,
+        "Cycle Parking Improvements at Hornchurch Station": 20_751.9,
+    }
+    pots = {
+        pot["citation"]["verbatim_row_label"]: pot
+        for pot in record["transport_and_active_travel_pots"]
+    }
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000016"]
+    raw_path = REPO_ROOT / source["local_path"]
+    for label, amount in expected.items():
+        pot = pots[label]
+        assert pot["amount_gbp"] == amount
+        assert pot["status"] == "unverified"
+    north_street = pots["North Street Cycle Parking"]
+    assert north_street["amount_gbp"] == 15_480.15
+    assert north_street["status"] == "allocated_unspent"
+    assert north_street["citation"]["page_number"] == 18
+    assert record["reconciliation_checks"]["needs_human_review"] is True
+    assert record["reconciliation_checks"]["arithmetic_passed"] is False
+    assert record["reconciliation_checks"]["s106_retained_sum_diff_gbp"] is None
+    assert any(
+        flag.startswith("TRANSPORT_POT_ROWS_SOURCE_AUDITED_2027_01_02:")
+        for flag in record["reconciliation_checks"]["flags"]
+    )
+    if not raw_path.is_file():
+        pytest.skip("SHA-matched council raw files are unavailable in this CI checkout")
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+    pages = PdfReader(str(raw_path)).pages
+    page_12, page_14, page_17, page_18 = (
+        pages[index - 1].extract_text() or "" for index in (12, 14, 17, 18)
+    )
+
+    for label, amount in expected.items():
+        pot = pots[label]
+        assert label in page_12 and f"{amount:,.2f}" in page_12
+        assert label in page_17 or label in page_18
+    assert "North Street Cycle Parking" in page_18
+    assert "15,480.15" in page_18
+    assert "36,064.18" in page_14
+    assert "5,920.00" in page_14
+
+
+def test_wandsworth_balham_gross_allocation_does_not_claim_a_ward() -> None:
+    from pypdf import PdfReader
+
+    record = json.loads((REPO_ROOT / "parsed" / "E09000032.json").read_text(encoding="utf-8"))
+    pot = next(
+        item
+        for item in record["transport_and_active_travel_pots"]
+        if item["citation"]["verbatim_row_label"] == "South Battersea & Balham — Balham Safer Streets"
+    )
+    assert pot["status"] == "unverified"
+    assert pot["source_table_type"] == "gross_allocation"
+    assert pot["amount_gbp"] == 370_000.0
+    assert pot["ward"] is None
+
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000032"]
+    raw_path = REPO_ROOT / source["local_path"]
+    assert record["source_documents"][0]["sha256"] == source["sha256"]
+    assert pot["citation"]["source_url"] == source["url"]
+    if raw_path.is_file():
+        assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+        page_8 = " ".join((PdfReader(str(raw_path)).pages[7].extract_text() or "").split())
+        assert "South Battersea & Balham" in page_8
+        assert "Balham Safer Streets 370,000.00" in page_8
+
+
+def test_rbkc_pot_rows_can_be_retrieved_with_aggregate_gap_preserved() -> None:
+    import hashlib
+
+    from pypdf import PdfReader
+
+    record = json.loads((REPO_ROOT / "parsed" / "E09000020.json").read_text(encoding="utf-8"))
+    recon = record["reconciliation_checks"]
+    assert recon["needs_human_review"] is True
+    assert recon["arithmetic_passed"] is False
+    assert recon["s106_retained_sum_diff_gbp"] == 45_492.0
+    assert any(
+        flag.startswith("RBKC_TRANSPORT_POT_ROWS_SOURCE_AUDITED_2027_01_02:")
+        for flag in recon["flags"]
+    )
+    pot = record["transport_and_active_travel_pots"][5]
+    assert pot["amount_gbp"] == 26_000.0
+    assert pot["status"] == "allocated_unspent"
+    assert pot["citation"]["page_number"] == 16
+    assert pot["citation"]["verbatim_row_label"] == "SH17 Highways and Transport: Speed Humps on Oxford Gardens"
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000020"]
+    raw_path = REPO_ROOT / source["local_path"]
+    assert record["source_documents"][0]["sha256"] == source["sha256"]
+    assert pot["citation"]["source_url"] == source["url"]
+    if raw_path.is_file():
+        assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+        pages = PdfReader(str(raw_path)).pages
+        page_16, page_28, page_29 = (pages[index - 1].extract_text() or "" for index in (16, 28, 29))
+        normalized_page_16 = " ".join(page_16.split())
+        assert "SH17 Highways and Transport: Speed Humps on Oxford Gardens" in normalized_page_16
+        assert "26,000" in normalized_page_16
+        assert "7,310,684" in page_28
+        assert "2,347,674" in page_28
+        assert "4,963,010" in page_28
+
+
+def test_richmond_total_balance_is_printed_after_prior_period_placeholders() -> None:
+    import hashlib
+
+    from pypdf import PdfReader
+
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000027"]
+    raw_path = REPO_ROOT / source["local_path"]
+    if not raw_path.is_file():
+        pytest.skip("SHA-matched council raw files are unavailable in this CI checkout")
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+    page_2 = PdfReader(str(raw_path)).pages[1].extract_text() or ""
+    assert "CIL Outstanding Balance - - 9,610,624.46" in " ".join(page_2.split())
+    assert _richmond_cil_balance_after_placeholders(
+        9_610_624.46, "CIL Outstanding Balance", page_2
+    )
+
+
+def test_city_rows_with_empty_table_cells_pass_strict_raw_audit() -> None:
+    import hashlib
+    import re
+    from decimal import Decimal
+
+    record = json.loads((REPO_ROOT / "parsed" / "E09000001.json").read_text(encoding="utf-8"))
+    manifest = json.loads((REPO_ROOT / "raw" / "manifest.json").read_text(encoding="utf-8"))
+    source = manifest["E09000001"]
+    raw_path = REPO_ROOT / source["local_path"]
+    if not raw_path.is_file():
+        pytest.skip("SHA-matched council raw files are unavailable in this CI checkout")
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == source["sha256"]
+    from pypdf import PdfReader
+
+    pages = PdfReader(str(raw_path)).pages
+    page_37 = pages[36].extract_text() or ""
+    page_38 = pages[37].extract_text() or ""
+    page_38_flat = " ".join(page_38.split())
+    assert "25/00223/FULEIA" in page_37
+    continuation_rows = {
+        "A10 Improvement Works Contribution": 1_200_000.0,
+        "Cycle Hire Contribution": 90_000.0,
+        "Cycling Parking Contribution": 32_000.0,
+    }
+    for label, amount in continuation_rows.items():
+        pot = next(
+            item
+            for item in record["transport_and_active_travel_pots"]
+            if item["amount_gbp"] == amount
+        )
+        citation = pot["citation"]
+        assert citation["page_number"] == 38
+        assert "25/00223/FULEIA" in citation["verbatim_row_label"]
+        assert label in page_38_flat and f"{amount:,.0f}" in page_38_flat
+        assert not _city_amount_in_cited_row(amount, citation["verbatim_row_label"], page_38)
+        assert _city_amount_in_cited_row(
+            amount,
+            citation["verbatim_row_label"],
+            f"{page_37}\n{page_38}",
+        )
+
+    table_3 = [" ".join(line.split()) for line in (pages[14].extract_text() or "").splitlines()]
+    for pot in record["transport_and_active_travel_pots"][:6]:
+        row_label = pot["citation"]["verbatim_row_label"]
+        row = next(line for line in table_3 if row_label in line)
+        printed_amounts = [Decimal(value.replace(",", "")) for value in re.findall(r"£([\d,]+\.\d{2})", row)]
+        assert printed_amounts and printed_amounts[-1] == Decimal(str(pot["amount_gbp"]))
+    ok, errors, _ = validate_record(
+        record,
+        SCHEMA,
+        audit_strict=True,
+        raw_dir=REPO_ROOT / "raw",
+        manifest=manifest,
+    )
+    assert ok, errors
+
+
+def test_city_row_matcher_requires_the_exact_cited_row() -> None:
+    source_rows = [
+        (
+            10_077_715.47,
+            "1(e). The total amount of CIL expenditure for the reported year",
+            "1(e). The total amount of CIL expenditure for the reported year £10,077,715.47 -",
+        ),
+        (
+            14_000.0,
+            "24/00504/FULL — Cycling Parking Contribution £14,000",
+            "24/00504/FULL\n- - - - Cycling Parking Contribution £14,000 -",
+        ),
+    ]
+    for amount, label, page_text in source_rows:
+        assert _city_amount_in_cited_row(amount, label, page_text)
+        assert not _city_amount_in_cited_row(amount, "Different cited row", page_text)
+
+    assert _city_amount_in_cited_row(
+        14_000.0,
+        "Cycling Parking Contribution",
+        "Cycling Parking Contribution £14,000 -",
+    )
+    assert not _city_amount_in_cited_row(
+        14_000.0,
+        "24/00504/FULL — Cycling Parking Contribution £14,000",
+        "24/09999/FULL\nCycling Parking Contribution £14,000 -",
+    )
+    assert not _city_amount_in_cited_row(
+        14_000.0,
+        "24/00504/FULL — Cycling Parking Contribution £14,000",
+        "24/09999/FULL\nUnrelated text\nSeparate text\nCycling Parking Contribution £14,000 -",
+    )
+    assert _city_amount_in_cited_row(
+        14_000.0,
+        "Cycling Parking Contribution",
+        "24/00504/FULL\nCycling Parking Contribution £14,000 -",
+        planning_ref="24/00504/FULL",
+    )
+    assert not _city_amount_in_cited_row(
+        14_000.0,
+        "Cycling Parking Contribution",
+        "24/09999/FULL\nCycling Parking Contribution £14,000 -",
+        planning_ref="24/00504/FULL",
+    )
+    assert not _city_amount_in_cited_row(
+        14_000.0,
+        "Cycling Parking Contribution",
+        "Cycling Parking Contribution\nDescription only\nMore description\n£14,000 -",
+    )
+    two_rows_for_one_application = (
+        "24/01262/FULMAJ\n"
+        "Cycle Hire Contribution £120,000\n"
+        "LTSJB - Contribution £617,315"
+    )
+    assert _city_amount_in_cited_row(
+        120_000.0,
+        "24/01262/FULMAJ — Cycle Hire Contribution £120,000",
+        two_rows_for_one_application,
+    )
+    assert not _city_amount_in_cited_row(
+        617_315.0,
+        "24/01262/FULMAJ — Cycle Hire Contribution £120,000",
+        two_rows_for_one_application,
+    )
 
 
 def _money(
@@ -195,6 +589,16 @@ def _unknown_date_record() -> dict[str, Any]:
 def null_or_str(val: str | None) -> str | None:
     return val
 
+
+@pytest.mark.parametrize("quarantined", [False, True])
+def test_incomplete_pot_citation_fails_even_when_quarantined(quarantined: bool) -> None:
+    rec = _valid_base_record()
+    rec["transport_and_active_travel_pots"][0]["citation"]["page_number"] = None
+    rec["reconciliation_checks"]["needs_human_review"] = quarantined
+
+    ok, errors, warnings = validate_record(rec, SCHEMA, audit_strict=True)
+    assert not ok
+    assert any("pot[0]: incomplete citation" in error for error in errors)
 
 def test_published_without_known_date_is_valid_but_cannot_assert_a_date() -> None:
     rec = _unknown_date_record()

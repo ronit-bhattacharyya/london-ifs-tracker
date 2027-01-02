@@ -35,7 +35,7 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 10,
         "table_ref": "Table 2: Brent CIL Demand Notices, Receipts & Expenditure 2025/26",
-        "verbatim_row_label": "The total amount of CIL receipts collected in 2025/26 \u2014 Total: \u00a36,873,432.07"
+        "verbatim_row_label": "The total amount of CIL receipts collected in 2025/26 — Total: £6,873,432.07"
       }
     },
     "para_1c_prior_receipts_unallocated": {
@@ -45,7 +45,7 @@
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 10,
-        "table_ref": "Table 2: Brent CIL Demand Notices, Receipts & Expenditure 2025/26",
+        "table_ref": "Table 2: prior-year CIL receipts not allocated",
         "verbatim_row_label": "The total amount of CIL (SCIL and NCIL only) receipts, collected ... prior to 2025/26, ... not been allocated"
       }
     },
@@ -57,7 +57,7 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 10,
         "table_ref": "Table 2: Brent CIL Demand Notices, Receipts & Expenditure 2025/26",
-        "verbatim_row_label": "prior to 2025/26, which have been allocated in 2025/26 \u2014 Total: \u00a320,725,623.53"
+        "verbatim_row_label": "prior to 2025/26, which have been allocated in 2025/26 — Total: £20,725,623.53"
       }
     },
     "para_1e_expenditure_in_year": {
@@ -68,18 +68,18 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 10,
         "table_ref": "Table 2: Brent CIL Demand Notices, Receipts & Expenditure 2025/26",
-        "verbatim_row_label": "The total amount of CIL expenditure in 2025/26 (includes SCIL & NCIL spend only) \u2014 Total: \u00a323,963,913.61"
+        "verbatim_row_label": "The total amount of CIL expenditure in 2025/26 (includes SCIL & NCIL spend only) — Total: £23,963,913.61"
       }
     },
     "para_1f_allocated_not_spent": {
-      "amount_gbp": 155602973.93,
-      "reporting_basis": "cumulative",
+      "amount_gbp": null,
+      "reporting_basis": "not_reported",
       "excludes_mayoral_cil": true,
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 18,
         "table_ref": "Table 7: SCIL and NCIL receipts position at the end of 2025/26",
-        "verbatim_row_label": "SCIL Allocated+Pipeline \u00a3150,128,435.52 + NCIL Allocated \u00a35,474,538.41"
+        "verbatim_row_label": "SCIL £88,031,235.52 £62,097,200.00 £0 £150,128,435.52; NCIL £5,474,538.41 N/A £11,139,587.60 £16,614,126.01"
       }
     },
     "para_1g_iii_admin_expenses": {
@@ -90,7 +90,7 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 10,
         "table_ref": "Table 2: Brent CIL Demand Notices, Receipts & Expenditure 2025/26",
-        "verbatim_row_label": "Brent Admin: \u00a3343,671.60 (5%)"
+        "verbatim_row_label": "Brent Admin: £343,671.60 (5%)"
       }
     },
     "para_1l_i_retained_in_year_strategic": {
@@ -111,7 +111,7 @@
       "citation": {
         "source_url": "",
         "page_number": null,
-        "table_ref": "Table 7 reports combined SCIL retained \u00a3150,128,435.52",
+        "table_ref": "Table 7 reports combined SCIL retained £150,128,435.52",
         "verbatim_row_label": null
       }
     },
@@ -133,25 +133,13 @@
       "citation": {
         "source_url": "",
         "page_number": null,
-        "table_ref": "Table 7 reports combined NCIL retained \u00a316,614,126.01",
+        "table_ref": "Table 7 reports combined NCIL retained £16,614,126.01",
         "verbatim_row_label": null
       }
     },
-    "mayoral_cil_excluded_gbp": 2918790.24,
-    "mayoral_cil_excluded_gbp_citation": {
-      "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
-      "page_number": 11,
-      "table_ref": "Table 4: Total Mayoral CIL Collected 2025/26",
-      "verbatim_row_label": "Totals: £2,802,038.63 £116,751.61 £2,918,790.24"
-    },
-    "total_unspent_borough_cil_gbp": 166742561.53,
-    "total_unspent_borough_cil_gbp_citation": {
-      "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
-      "page_number": 18,
-      "table_ref": "Table 7: SCIL and NCIL receipts position at the end of 2025/26",
-      "verbatim_row_label": "SCIL £88,031,235.52 £62,097,200.00 £0 £150,128,435.52; NCIL £5,474,538.41 N/A £11,139,587.60 £16,614,126.01"
-    },
-    "ncil_open_bidding_window": "Brent NCIL unallocated pool: \u00a311,139,587.60 (Table 7, p.20)"
+    "mayoral_cil_excluded_gbp": null,
+    "total_unspent_borough_cil_gbp": null,
+    "ncil_open_bidding_window": null
   },
   "s106_schedule_2_para_3": {
     "para_3a_secured_in_year": {
@@ -183,13 +171,13 @@
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 30,
-        "table_ref": "Table 10: S106 Receipts for 2025/26",
+        "table_ref": "Table 10: prior-year S106 receipts not allocated",
         "verbatim_row_label": "collected in years previous to 2025/26 and carried forward ... which has not been allocated"
       }
     },
     "para_3e_allocated_not_spent": {
       "amount_gbp": 2869285.28,
-      "reporting_basis": "cumulative",
+      "reporting_basis": "in_year",
       "excludes_mayoral_cil": null,
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
@@ -205,8 +193,8 @@
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 31,
-        "table_ref": "Table 12: S106 Allocation and Expenditure",
-        "verbatim_row_label": "Total: \u00a39,330,996.99 (Spent by Brent \u00a38,149,213.20 + Transferred to TfL \u00a31,181,783.79)"
+        "table_ref": "Table 12: S106 expenditure in 2025/26",
+        "verbatim_row_label": "Total: £9,330,996.99 (Spent by Brent £8,149,213.20 + Transferred to TfL £1,181,783.79)"
       }
     },
     "para_3i_total_retained_end_of_year": {
@@ -217,7 +205,7 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 32,
         "table_ref": "Para 3.1.5 / Table 13",
-        "verbatim_row_label": "The total amount of money received (under any planning obligations) during any year which was retained at the end of 2025/26 is \u00a319,221,315.35"
+        "verbatim_row_label": "The total amount of money received (under any planning obligations) during any year which was retained at the end of 2025/26 is £19,221,315.35"
       }
     }
   },
@@ -225,7 +213,7 @@
     {
       "funding_stream": "Borough_CIL",
       "category": "cycling_active_travel",
-      "status": "allocated_unspent",
+      "status": "unverified",
       "amount_gbp": 6417476.46,
       "planning_ref": null,
       "site_address": "Grand Union Canal Bridge, Alperton",
@@ -234,13 +222,14 @@
       "lat": null,
       "lon": null,
       "clawback_expiry_date": null,
-      "description": "Strategic CIL commissioned (allocated) unspent funding for Grand Union Canal Bridge.",
+      "description": "Table 7 lists a commissioned allocation of £6,417,476.46 for Grand Union Canal Bridge; Table 6 separately reports £396,599.26 expenditure in 2025/26. The source does not state whether Table 7's figure is net of that spend, so this gross allocation remains unverified and is not exposed as an available unspent balance.",
       "citation": {
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 19,
         "table_ref": "Table 7: SCIL Commissioned (Allocated) Total",
         "verbatim_row_label": "Grand Union Canal Bridge"
-      }
+      },
+      "source_table_type": "gross_allocation"
     },
     {
       "funding_stream": "Borough_CIL",
@@ -339,7 +328,7 @@
         "source_url": "https://www.brent.gov.uk/-/media/files/resident-documents/planning-and-bc-documents/brent-infrastructure-funding-statement-2025-to-2026.pdf?rev=c0f154af3d02473fa242a38f1fabd95a&hash=28AC64C37806C4CBD1529ED86363BC70",
         "page_number": 20,
         "table_ref": "Table 7: NCIL Unallocated Total",
-        "verbatim_row_label": "Unallocated \u00a311,139,587.60"
+        "verbatim_row_label": "Unallocated £11,139,587.60"
       }
     },
     {
@@ -370,10 +359,13 @@
     "needs_human_review": false,
     "flags": [
       "OPDC_OVERLAP_BRENT_E09000005: Part of Brent lies inside MDC-OPDC; OPDC-held pots (e.g. Lakeside Drive, Harlesden Canalside) are tracked separately under MDC-OPDC to prevent double-counting",
-      "MCIL_STRIPPED_2918790_24: Table 4 (p.11) shows \u00a32,802,038.63 paid to Mayor/TfL + \u00a3116,751.61 4% admin (note column typo 'Mayoral 24/25' inside 2025/26 table)",
-      "CIL_1L_SPLIT_NOT_REPORTED: Table 7 (pp.18-20) reports total SCIL (\u00a3150,128,435.52) and NCIL (\u00a316,614,126.01) without in-year vs prior split",
-      "TOTAL_UNSPENT_CIL_DERIVED: Table 7 totals SCIL \u00a3150,128,435.52 + NCIL \u00a316,614,126.01 = \u00a3166,742,561.53; both components exclude Mayoral CIL",
-      "S106_ROUNDING_0_30: Para 3.1.5 prints \u00a319,221,315.35 vs Table 13 sum \u00a319,221,315.05"
+      "MCIL_STRIPPED_2918790_24: Table 4 (p.11) shows £2,802,038.63 paid to Mayor/TfL + £116,751.61 4% admin (note column typo 'Mayoral 24/25' inside 2025/26 table)",
+      "CIL_1L_SPLIT_NOT_REPORTED: Table 7 (pp.18-20) reports total SCIL (£150,128,435.52) and NCIL (£16,614,126.01) without in-year vs prior split",
+      "S106_ROUNDING_0_30: Para 3.1.5 prints £19,221,315.35 vs Table 13 sum £19,221,315.05",
+      "CIL_1F_TOTAL_WITHHELD: Table 7 (PDF p.18) reports SCIL and NCIL separately and does not print a standalone Schedule 2 para 1(f) allocated-not-spent total; the structured field remains null/not_reported.",
+      "TOTAL_UNSPENT_BOROUGH_CIL_WITHHELD: Table 7 (PDF p.18) reports separate SCIL and NCIL totals without a printed combined headline; total_unspent_borough_cil_gbp remains null.",
+      "NCIL_BIDDING_WINDOW_NOT_REPORTED: The printed unallocated NCIL balance does not establish that an application window is open.",
+      "GRAND_UNION_CANAL_BRIDGE_ALLOCATION_UNVERIFIED: Table 7 (PDF p.18) lists a commissioned allocation of £6,417,476.46 and Table 6 (PDF p.17) separately lists £396,599.26 spent in 2025/26; the source does not state whether the allocation is net of the spend."
     ]
   }
 }

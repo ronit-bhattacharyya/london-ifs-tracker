@@ -31,7 +31,8 @@ _RETAINED_RE = re.compile(r"\b(?:retained|unspent|not\s+spent|closing\s+balance|
 _FLOW_WORDS = r"(?:receipts?|received|collected|income|spent|expenditure|applied|disbursed)"
 _IN_YEAR_HDR_RE = re.compile(
     rf"\b(?:in[- ]year|{_FY}\s+{_FLOW_WORDS}|{_FLOW_WORDS}\s+(?:in\s+|for\s+|during\s+)?{_FY}|"
-    rf"during\s+(?:the\s+)?(?:reported|reporting)\s+year|year\s+end(?:ed|ing))\b",
+    rf"during\s+(?:the\s+)?(?:reported|reporting)\s+year|retained\s+from\s+(?:the\s+)?(?:reported|reporting)\s+year|"
+    rf"year\s+end(?:ed|ing))\b",
     re.IGNORECASE,
 )
 _CUMULATIVE_HDR_RE = re.compile(
@@ -82,6 +83,12 @@ def _detect_src_type(text: str, basis: str, *, is_row: bool = False) -> str | No
         return "in_year_receipts"
     if basis == "cumulative" and _RECEIPTS_RE.search(text):
         return "cumulative_receipts"
+    if not is_row and re.search(
+        r"\btable\s*3\b.*\bcil\s+allocation\s*(?:&|and)\s*spend\b.*\b1\s*\(\s*f\s*\)",
+        text,
+        re.IGNORECASE,
+    ):
+        return None
     if (_ALLOCATED_GROSS_ROW_RE if is_row else _ALLOCATED_GROSS_RE).search(text):
         return "gross_allocation"
     return None
@@ -92,7 +99,14 @@ def classify_row_semantics(row_label: str, col_header: str = "", table_ref: str 
     is_admin = bool(_ADMIN_RE.search(f"{col_header} {table_ref} {row_label}"))
     # Column and row evidence is more specific than a table title.
     basis = _detect_basis(row_label) or _detect_basis(col_header) or _detect_basis(table_ref) or "unknown"
-    src_type = _detect_src_type(col_header, basis) or _detect_src_type(row_label, basis, is_row=True) or _detect_src_type(table_ref, basis)
+    balance_column = bool(re.fullmatch(r"\s*balance\s*", col_header, re.IGNORECASE))
+    src_type = (
+        "remaining_balance"
+        if balance_column
+        else _detect_src_type(col_header, basis)
+        or _detect_src_type(row_label, basis, is_row=True)
+        or _detect_src_type(table_ref, basis)
+    )
     return {"source_table_type": src_type, "reporting_basis": basis, "is_mcil_or_tfl_passthrough": is_mcil, "is_reg61_admin": is_admin}
 
 def detect_malformed_years(text: str, *, min_year: int = 1990, max_year: int = 2100) -> list[int]:

@@ -90,7 +90,7 @@
         "source_url": "https://www.richmond.gov.uk/media/paikgwhq/richmond-council-infrastructure-funding-statement-2025-26.pdf",
         "page_number": 3,
         "table_ref": "Table 5: Cumulative Strategic CIL and Expenditure to end of 2025/26",
-        "verbatim_row_label": "2025/26"
+        "verbatim_row_label": "2025/26 — Retained from reported year"
       }
     },
     "para_1l_ii_retained_prior_strategic": {
@@ -112,7 +112,7 @@
         "source_url": "https://www.richmond.gov.uk/media/paikgwhq/richmond-council-infrastructure-funding-statement-2025-26.pdf",
         "page_number": 5,
         "table_ref": "Table 12: Neighbourhood CIL retained at end 2025/26",
-        "verbatim_row_label": "Total"
+        "verbatim_row_label": "Total — Of which received in 2025/26"
       }
     },
     "para_1l_iv_retained_prior_ncil": {
@@ -211,7 +211,7 @@
       "status": "allocated_unspent",
       "source_table_type": "remaining_balance",
       "amount_gbp": 54699.0,
-      "description": "School Streets (part RCES) allocated in 2025/26 and unspent at year end (Table 7; not double-counted with prior-year spend of \u00a323,720.46 in Table 6).",
+      "description": "School Streets (part RCES) allocated in 2025/26 and unspent at year end (Table 7; not double-counted with prior-year spend of £23,720.46 in Table 6).",
       "citation": {
         "source_url": "https://www.richmond.gov.uk/media/paikgwhq/richmond-council-infrastructure-funding-statement-2025-26.pdf",
         "page_number": 3,
@@ -253,7 +253,7 @@
       "status": "unverified",
       "source_table_type": "gross_allocation",
       "amount_gbp": 4047.0,
-      "description": "East \u2014 Richmond Town Centre Improvements NCIL allocated in 2025/26 (Table 13 gross allocation; remaining unspent balance not separately stated).",
+      "description": "East — Richmond Town Centre Improvements NCIL allocated in 2025/26 (Table 13 gross allocation; remaining unspent balance not separately stated).",
       "citation": {
         "source_url": "https://www.richmond.gov.uk/media/paikgwhq/richmond-council-infrastructure-funding-statement-2025-26.pdf",
         "page_number": 5,
@@ -267,7 +267,7 @@
       "status": "spent_in_year",
       "source_table_type": "in_year_spend",
       "amount_gbp": 40046.92,
-      "description": "East \u2014 Richmond Town Centre Improvements NCIL expenditure in 2025/26.",
+      "description": "East — Richmond Town Centre Improvements NCIL expenditure in 2025/26.",
       "citation": {
         "source_url": "https://www.richmond.gov.uk/media/paikgwhq/richmond-council-infrastructure-funding-statement-2025-26.pdf",
         "page_number": 5,
@@ -283,9 +283,9 @@
     "needs_human_review": false,
     "flags": [
       "Publication date unknown: webpage updated 30 Dec 2026; HTTP Last-Modified 18 Dec 2026.",
-      "CIL retained sum (1l_i+1l_ii+1l_iii+1l_iv = \u00a39,610,624.52) vs Table 1 balance \u00a39,610,624.46 (\u00a30.06 rounding).",
-      "RICHMOND_S106_CIRCULAR_NOTE: para_3i (\u00a324,910,744.52) equals para_3e because para_3c unallocated is \u00a30.00 (Table 15).",
-      "SCHOOL_STREETS_SPLIT: School Streets (part RCES) shows \u00a323,720.46 spent from prior-year receipts (Table 6) and \u00a354,699.00 new 2025/26 allocation unspent (Table 7)."
+      "CIL retained sum (1l_i+1l_ii+1l_iii+1l_iv = £9,610,624.52) vs Table 1 balance £9,610,624.46 (£0.06 rounding).",
+      "RICHMOND_S106_CIRCULAR_NOTE: para_3i (£24,910,744.52) equals para_3e because para_3c unallocated is £0.00 (Table 15).",
+      "SCHOOL_STREETS_SPLIT: School Streets (part RCES) shows £23,720.46 spent from prior-year receipts (Table 6) and £54,699.00 new 2025/26 allocation unspent (Table 7)."
     ]
   }
 }

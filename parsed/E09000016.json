@@ -279,7 +279,7 @@
     {
       "funding_stream": "S106",
       "category": "cycling_active_travel",
-      "status": "allocated_unspent",
+      "status": "unverified",
       "amount_gbp": 50000.0,
       "planning_ref": null,
       "site_address": null,
@@ -288,7 +288,7 @@
       "lat": null,
       "lon": null,
       "clawback_expiry_date": null,
-      "description": "Allocated unspent S106 funding for Bikeability Training.",
+      "description": "Schedule 2 S106 (g) repeats the £50,000 allocation while PDF p.14 separately reports £36,064.18 spent on Bikeability Training; the source does not state whether the allocation is net of that spend, so the unspent balance is unverified.",
       "citation": {
         "source_url": "https://www.havering.gov.uk/downloads/file/7673/infrastructure-funding-statement---april-2025-to-march-2026",
         "page_number": 17,
@@ -299,7 +299,7 @@
     {
       "funding_stream": "S106",
       "category": "cycle_parking_hangars",
-      "status": "allocated_unspent",
+      "status": "unverified",
       "amount_gbp": 20751.9,
       "planning_ref": null,
       "site_address": null,
@@ -308,7 +308,7 @@
       "lat": null,
       "lon": null,
       "clawback_expiry_date": null,
-      "description": "Allocated unspent S106 funding for Cycle Parking Improvements at Hornchurch Station.",
+      "description": "Schedule 2 S106 (g) repeats the £20,751.90 allocation while PDF p.14 separately reports £5,920 spent on Cycle Parking Improvements at Hornchurch Station; the source does not state whether the allocation is net of that spend, so the unspent balance is unverified.",
       "citation": {
         "source_url": "https://www.havering.gov.uk/downloads/file/7673/infrastructure-funding-statement---april-2025-to-march-2026",
         "page_number": 18,
@@ -390,7 +390,9 @@
       "POT_006_GEOCODE_CORRECTED_ROMFORD_RM1: Re-geocoded 'North Street Cycle Parking' from Hornchurch RM11 1SS (51.565096, 0.220137, St Andrew's) to Romford North Street reference postcode RM1 1BH via postcodes.io (51.579137, 0.179862, St Edward's; 3191 m shift) to align with Romford Ring Road / North Street Roundabout schemes (pp.13, 18, 21). postcode left null because PDF prints no postcode",
       "HAVERING_TOTAL_BOROUGH_CIL_WITHHELD: PDF p.5 reports £7,424,710.14 HCIL retained; p.6 says that HCIL balance deducts Neighbourhood CIL, so it is not established as a complete borough-plus-neighbourhood total.",
       "HAVERING_S106_3E_ALLOCATION_COHORT_UNCLEAR: PDF p.17 reports £10,276,687.12 allocated but not spent during the year without identifying when the funds were allocated; structured amount withheld.",
-      "HAVERING_S106_RETAINED_SUM_NOT_CHECKED: a zero variance was stored without independently cited comparable inputs; variance withheld."
+      "HAVERING_S106_RETAINED_SUM_NOT_CHECKED: a zero variance was stored without independently cited comparable inputs; variance withheld.",
+      "TRANSPORT_POT_ROWS_SOURCE_AUDITED_2027_01_02: All 8 transport and active-travel project rows and their amounts were checked against the cited pages of raw/E09000016/ifs_2025_26.pdf; its raw SHA-256 matches raw/manifest.json. Aggregate reconciliation caveats remain as stated; no aggregate is inferred.",
+      "HAVERING_S106_PROJECT_GROSS_VS_SPEND: PDF pp.12 and 18 list the gross allocations for Bikeability Training (£50,000) and Cycle Parking Improvements at Hornchurch Station (£20,751.90); PDF p.14 separately reports spend of £36,064.18 and £5,920, respectively. The source does not state whether each allocation is net of reported spend, so both rows remain unverified."
     ]
   }
 }
