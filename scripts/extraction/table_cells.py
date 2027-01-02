@@ -88,7 +88,6 @@ def _pdf_has_ambiguous_spans(bboxes: list[list[tuple[float, ...] | None]]) -> bo
 
 def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> list[TableCell]:
     import pdfplumber
-
     out, target = [], set(pages) if pages is not None else None
     with pdfplumber.open(str(file_path)) as pdf:
         for idx, page in enumerate(pdf.pages):
@@ -105,7 +104,6 @@ def extract_pdf_table_cells(file_path: Path, pages: list[int] | None = None) -> 
 
 def extract_docx_table_cells(file_path: Path) -> list[TableCell]:
     from docx import Document
-
     doc, out = Document(str(file_path)), []
     for t_idx, tbl in enumerate(doc.tables):
         if any(c._tc.tcPr is not None and (c._tc.tcPr.gridSpan is not None or c._tc.tcPr.vMerge is not None) for r in tbl.rows for c in r.cells):
